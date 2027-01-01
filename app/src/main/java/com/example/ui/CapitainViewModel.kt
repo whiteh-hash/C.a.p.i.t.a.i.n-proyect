@@ -116,6 +116,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -1436,6 +1437,42 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
             }
         }
     }
+
+    // ---- App access layer (Fase 1 + 2) ----
+    private val appAccessEngine = com.example.apps.AppAccessEngine(application)
+    val appGrants: kotlinx.coroutines.flow.Flow<List<com.example.data.AppGrantEntity>> = repository.appGrants
+    private val _installedApps = MutableStateFlow<List<com.example.apps.AppAccessEngine.InstalledApp>>(emptyList())
+    val installedApps: StateFlow<List<com.example.apps.AppAccessEngine.InstalledApp>> = _installedApps.asStateFlow()
+    private val _appAccessStatus = MutableStateFlow(com.example.apps.AppAccessStatus(enabled = false, connected = false))
+    val appAccessStatus: StateFlow<com.example.apps.AppAccessStatus> = _appAccessStatus.asStateFlow()
+
+    /** Refreshes the installed app list and the accessibility status. Called from the Ajustes section only. */
+    fun refreshInstalledApps() {
+        viewModelScope.launch {
+            val apps = withContext(Dispatchers.IO) { appAccessEngine.listInstalledApps() }
+            _installedApps.value = apps
+            _appAccessStatus.value = com.example.apps.AppAccessStatus(
+                enabled = appAccessEngine.isServiceEnabled(),
+                connected = appAccessEngine.isServiceConnected()
+            )
+        }
+    }
+
+    fun setAppAccessLevel(packageName: String, level: com.example.apps.AppAccessLevel) {
+        viewModelScope.launch {
+            repository.setAppGrant(packageName, level, confirmSensitive = true)
+            _uiState.value = _uiState.value.copy(statusMessage = "Perfil de $packageName: ${level.label}.")
+        }
+    }
+
+    fun revokeAllAppAccess() {
+        viewModelScope.launch {
+            repository.revokeAllAppGrants()
+            _uiState.value = _uiState.value.copy(statusMessage = "Accesos a apps revocados.")
+        }
+    }
+
+    fun openAccessibilitySettings() = appAccessEngine.openAccessibilitySettings()
 
     fun startUiSensors() {
         sensorsEngine.startUiSensors()

@@ -69,6 +69,14 @@ enum class ConsentCategory(
         scopeSummary = "Permite consultas de solo lectura al índice público de Shodan con la clave API del usuario para auditoría defensiva de exposición y visualización en el globo 3D.",
         commandsCovered = "api.shodan.io/shodan/host/search, /shodan/host/{ip}, /shodan/count, /dns/reverse, /api-info",
         prohibited = "No realiza escaneos activos, explotación ni búsqueda de credenciales; redacta secretos de los banners antes de entregarlos al modelo."
+    ),
+    APP_ACCESS(
+        id = "app_access",
+        title = "Acceso a apps del dispositivo",
+        risk = RiskLevel.HIGH,
+        scopeSummary = "Permite leer la pantalla de las apps que tú autorices y, con perfil Controlar, tocar, escribir y desplazarse en ellas mediante el servicio de accesibilidad. Solo actúa sobre apps con perfil explícito en Apps del Capitán.",
+        commandsCovered = "AccessibilityService: leer ventana activa, clic, escribir texto, desplazar, atrás; abrir apps con su intent de lanzamiento",
+        prohibited = "Nunca lee ni controla apps excluidas (bancos, gestores de contraseñas, autenticadores, ajustes, instalador); nunca escribe en campos de contraseña; el modelo no puede cambiar perfiles; las acciones sensibles piden confirmación."
     );
 
     companion object {

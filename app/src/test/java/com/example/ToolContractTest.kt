@@ -59,8 +59,8 @@ class ToolContractTest {
         val offline = schemaNames(allGranted, shizuku = false)
         val online = schemaNames(allGranted, shizuku = true)
 
-        assertEquals(58, offline.size)
-        assertEquals(96, online.size)
+        assertEquals(66, offline.size)
+        assertEquals(104, online.size)
         assertTrue(online.containsAll(offline))
         assertEquals((online - offline.toSet()).toSet(), setOf(
             "set_brightness", "set_dnd", "get_system_setting", "set_system_setting",
@@ -76,7 +76,7 @@ class ToolContractTest {
             "type_text_smart", "press_nav_key",
             "grant_permission", "revoke_permission", "set_appops", "get_app_permissions"
         ))
-        assertEquals(if (FeatureToggles.SHODAN_MODULE_ENABLED) 101 else 96, ToolSchemas.allToolNames().size)
+        assertEquals(if (FeatureToggles.SHODAN_MODULE_ENABLED) 109 else 104, ToolSchemas.allToolNames().size)
     }
 
     @Test
@@ -91,10 +91,10 @@ class ToolContractTest {
             withKeyAndConsent.getJSONObject(it).getJSONObject("function").getString("name")
         }
         if (FeatureToggles.SHODAN_MODULE_ENABLED) {
-            assertEquals(101, names.size)
+            assertEquals(109, names.size)
             assertEquals(shodanTools, names.filter { it.startsWith("shodan_") }.toSet())
         } else {
-            assertEquals(96, names.size)
+            assertEquals(104, names.size)
             assertTrue(names.none { it.startsWith("shodan_") })
         }
         assertEquals(names, ToolSchemas.getActiveToolNames(allConsents(), true, shodanEnabled = true))
@@ -102,7 +102,7 @@ class ToolContractTest {
         val withKeyNoConsent = ToolSchemas.buildOpenRouterToolsSchema(emptySet(), false, shodanEnabled = true)
         assertEquals(58, withKeyNoConsent.length())
         val noKeyWithConsent = ToolSchemas.buildOpenRouterToolsSchema(allConsents(), true, shodanEnabled = false)
-        assertEquals(96, noKeyWithConsent.length())
+        assertEquals(104, noKeyWithConsent.length())
 
         for (i in 0 until withKeyAndConsent.length()) {
             val fn = withKeyAndConsent.getJSONObject(i).getJSONObject("function")

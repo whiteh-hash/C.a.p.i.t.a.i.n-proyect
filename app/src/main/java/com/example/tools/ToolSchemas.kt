@@ -631,6 +631,34 @@ object ToolSchemas {
                 )
             )
         }
+        // App layer (accessibility): only advertised with explicit APP_ACCESS consent.
+        // There is deliberately NO tool to change app profiles: the model cannot grant itself access.
+        if (ConsentCategory.APP_ACCESS.id in consentedCategories) {
+            val pkgProp = propString("Nombre de paquete Android, ej. com.android.chrome. Debe tener perfil Ver o Controlar en Apps del Capitán.")
+            array.put(toolSchema("app_list", "Lista las apps instaladas con su perfil de acceso (Ninguno, Ver o Controlar) y si están excluidas por seguridad. Solo lectura.", JSONObject(), emptyList()))
+            array.put(toolSchema("app_get_grant", "Devuelve el perfil de acceso de una app. Solo lectura: el perfil solo lo cambia el usuario en Ajustes.", JSONObject().put("package", pkgProp), listOf("package")))
+            array.put(toolSchema("app_open", "Abre una app con perfil Ver o Controlar y espera a que esté en primer plano.", JSONObject().put("package", pkgProp), listOf("package")))
+            array.put(toolSchema("app_read_screen", "Lee la pantalla de una app en primer plano con perfil Ver o Controlar. Los campos de contraseña vienen protegidos.", JSONObject().put("package", pkgProp), listOf("package")))
+            array.put(toolSchema(
+                "app_click",
+                "Pulsa el elemento cuyo texto o descripción contiene 'label' dentro de una app con perfil Controlar. Las acciones sensibles (enviar, pagar, borrar...) piden confirmación.",
+                JSONObject().put("package", pkgProp).put("label", propString("Texto visible o descripción del elemento a pulsar")),
+                listOf("package", "label")
+            ))
+            array.put(toolSchema(
+                "app_type",
+                "Escribe texto en el primer campo editable (nunca en contraseñas) de una app con perfil Controlar. Siempre pide confirmación.",
+                JSONObject().put("package", pkgProp).put("text", propString("Texto a escribir, máximo 500 caracteres")),
+                listOf("package", "text")
+            ))
+            array.put(toolSchema(
+                "app_scroll",
+                "Desplaza la pantalla de una app con perfil Controlar.",
+                JSONObject().put("package", pkgProp).put("direction", propString("forward (abajo) o backward (arriba)")),
+                listOf("package")
+            ))
+            array.put(toolSchema("app_back", "Pulsa atrás en una app con perfil Controlar.", JSONObject().put("package", pkgProp), listOf("package")))
+        }
         // Privileged tools require an active Shizuku link in addition to explicit consent.
         if (!shizukuConnected) return array
         if (ConsentCategory.SYSTEM_SETTINGS.id in consentedCategories) {

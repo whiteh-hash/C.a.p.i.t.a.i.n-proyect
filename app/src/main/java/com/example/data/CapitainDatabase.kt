@@ -20,9 +20,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         RoutineEntity::class,
         BookmarkEntity::class,
         NotificationLogEntity::class,
-        MediaQueueEntity::class
+        MediaQueueEntity::class,
+        AppGrantEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class CapitainDatabase : RoomDatabase() {
@@ -37,6 +38,7 @@ abstract class CapitainDatabase : RoomDatabase() {
     abstract fun bookmarkDao(): BookmarkDao
     abstract fun notificationLogDao(): NotificationLogDao
     abstract fun mediaQueueDao(): MediaQueueDao
+    abstract fun appGrantDao(): AppGrantDao
 
     companion object {
         @Volatile
@@ -53,6 +55,14 @@ abstract class CapitainDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `app_grants` (`packageName` TEXT NOT NULL, `level` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, `confirmSensitive` INTEGER NOT NULL, PRIMARY KEY(`packageName`))"
+                )
+            }
+        }
+
         fun getInstance(context: Context): CapitainDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -60,7 +70,7 @@ abstract class CapitainDatabase : RoomDatabase() {
                     CapitainDatabase::class.java,
                     "capitain_local.db"
                 )
-                    .addMigrations(MIGRATION_2_3)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { instance = it }
             }

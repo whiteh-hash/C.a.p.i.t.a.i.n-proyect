@@ -234,6 +234,8 @@ class ToolBus(
             "save_playbook" -> handleSavePlaybook(args, actor, modelUsed)
             "obtener_vuelos_cercanos" -> handleNearbyFlights(args, argsJson, actor, modelUsed)
             "internetdb_lookup" -> handleInternetDb(args, argsJson, actor, modelUsed)
+            "app_list", "app_get_grant", "app_open", "app_read_screen", "app_click", "app_type", "app_scroll", "app_back" ->
+                appTools.handle(toolName, args, argsJson, actor, modelUsed, confirmed)
             "obtener_satelites" -> handleSatellites(args, argsJson, actor, modelUsed)
             "obtener_sismos" -> handleEarthquakes(args, argsJson, actor, modelUsed)
             "obtener_incendios" -> handleActiveFires(args, argsJson, actor, modelUsed)
@@ -1289,6 +1291,7 @@ class ToolBus(
     }
 
     private val internetDb = com.example.shodan.InternetDbClient()
+    private val appTools = com.example.apps.AppToolHandlers(context, repository, com.example.apps.AppAccessEngine(context))
 
     /** Free, keyless InternetDB lookup for public IPv4s the user owns or is authorized to audit. */
     private suspend fun handleInternetDb(

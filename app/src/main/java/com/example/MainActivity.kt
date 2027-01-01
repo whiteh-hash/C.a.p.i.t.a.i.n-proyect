@@ -117,6 +117,8 @@ import com.example.system.CapitainTileService
 import com.example.system.IncomingAction
 import com.example.system.ShareIntentHandler
 import com.example.tools.ConsentCategory
+import com.example.ui.screens.AppAccessRow
+import com.example.ui.screens.AppAccessSection
 import com.example.tools.PendingConfirmation
 import com.example.ui.AppDestination
 import com.example.ui.CapitainViewModel
@@ -882,6 +884,29 @@ private fun CapitainRoot(
                                 onSaveCesiumIonToken = { viewModel.saveCesiumIonToken(it) },
                                 onSaveShodanApiKey = { viewModel.saveShodanApiKey(it) },
                                 shodanConsentAccepted = consents[ConsentCategory.THREAT_INTEL.id]?.accepted == true,
+                                appAccessSection = {
+                                    val grants by viewModel.appGrants.collectAsStateWithLifecycle(initialValue = emptyList())
+                                    val installed by viewModel.installedApps.collectAsStateWithLifecycle()
+                                    val accessStatus by viewModel.appAccessStatus.collectAsStateWithLifecycle()
+                                    AppAccessSection(
+                                        rows = installed.map { app ->
+                                            AppAccessRow(
+                                                packageName = app.packageName,
+                                                label = app.label,
+                                                level = com.example.apps.AppAccessLevel.fromId(
+                                                    grants.firstOrNull { it.packageName == app.packageName }?.level
+                                                ),
+                                                excluded = com.example.apps.AppExclusionList.isExcluded(app.packageName, context.packageName)
+                                            )
+                                        },
+                                        status = accessStatus,
+                                        consentAccepted = consents[ConsentCategory.APP_ACCESS.id]?.accepted == true,
+                                        onRefresh = { viewModel.refreshInstalledApps() },
+                                        onOpenAccessibilitySettings = { viewModel.openAccessibilitySettings() },
+                                        onSetLevel = { pkg, level -> viewModel.setAppAccessLevel(pkg, level) },
+                                        onRevokeAll = { viewModel.revokeAllAppAccess() }
+                                    )
+                                },
                                 onSaveShodanQueryFilter = { viewModel.saveShodanQueryFilter(it) },
                                 onRefreshShodanInfo = { viewModel.refreshShodanInfo() },
                                 isBubbleRunning = isBubbleRunning,

@@ -331,6 +331,29 @@ class CapitainRepository(private val database: CapitainDatabase) {
         database.searchCacheDao().clearAll()
     }
 
+    val appGrants: Flow<List<AppGrantEntity>> = database.appGrantDao().observeAll()
+
+    suspend fun getAppGrant(packageName: String): AppGrantEntity? =
+        database.appGrantDao().getByPackage(packageName)
+
+    /** Called only from the Ajustes screen. The model has no path to this function. */
+    suspend fun setAppGrant(packageName: String, level: com.example.apps.AppAccessLevel, confirmSensitive: Boolean) {
+        database.appGrantDao().upsert(
+            AppGrantEntity(
+                packageName = packageName,
+                level = level.id,
+                updatedAt = System.currentTimeMillis(),
+                confirmSensitive = confirmSensitive
+            )
+        )
+        appendAudit("usuario", "app_grant_changed", "package=$packageName;level=${level.id}", "ui", "SETTINGS", "OK", "Perfil ${level.label} para $packageName")
+    }
+
+    suspend fun revokeAllAppGrants() {
+        database.appGrantDao().deleteAll()
+        appendAudit("usuario", "app_grant_revoked_all", "scope=all", "ui", "SETTINGS", "OK", "Todos los perfiles de apps revocados")
+    }
+
     suspend fun isConsentAccepted(category: String): Boolean {
         return database.consentDao().getByCategory(category)?.accepted == true
     }

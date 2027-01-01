@@ -147,6 +147,7 @@ fun SystemHubScreen(
     onSaveShodanQueryFilter: (String) -> Unit = {},
     onRefreshShodanInfo: () -> Unit = {},
     shodanConsentAccepted: Boolean = false,
+    appAccessSection: @Composable () -> Unit = {},
     isBubbleRunning: Boolean = false,
     onToggleBubble: () -> Unit = {}
 ) {
@@ -173,6 +174,8 @@ fun SystemHubScreen(
             contentPadding = PaddingValues(vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item { appAccessSection() }
+
             item {
                 SettingsSection("VOZ Y CONVERSACIÓN") {
                     Surface(

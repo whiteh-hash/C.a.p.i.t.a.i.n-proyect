@@ -104,4 +104,5 @@
     <string name="cd_back">Volver</string>
     <string name="cd_settings">Credencial y ajustes</string>
     <string name="cd_kill_switch">Detener servicio y revocar privilegios</string>
+    <string name="accessibility_service_description">Permite a Capitán leer la pantalla y controlar solo las apps que tú autorices en Apps del Capitán. Las apps excluidas (bancos, contraseñas, ajustes) nunca se leen.</string>
 </resources>
