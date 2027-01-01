@@ -101,23 +101,22 @@ class ExampleRobolectricTest {
   @Test
   fun `shodanEngine builds top-left bottom-right geo bbox for regions`() {
     val engine = com.example.shodan.ShodanEngine { "test-key" }
-    val region = com.example.godseye.GeoRegion(
-      code = "DO",
-      name = "República Dominicana",
-      bbox = doubleArrayOf(-74.5, 17.5, -68.3, 19.9)
+    val emptyOutline = emptyList<Pair<Double, Double>>()
+    fun region(code: String, bbox: List<Double>) = com.example.godseye.GeoRegion(
+      code = code,
+      name = code,
+      aliases = emptyList(),
+      lat = 0.0,
+      lon = 0.0,
+      zoom = 1f,
+      bbox = bbox,
+      outline = emptyOutline
     )
-    assertEquals("geo:19.900,-74.500,17.500,-68.300", engine.regionalGeoFilter(region))
     assertEquals(
-      null,
-      engine.regionalGeoFilter(
-        com.example.godseye.GeoRegion("WORLD", "Mundo", doubleArrayOf(-180.0, -85.0, 180.0, 85.0))
-      )
+      "geo:19.900,-74.500,17.500,-68.300",
+      engine.regionalGeoFilter(region("DO", listOf(-74.5, 17.5, -68.3, 19.9)))
     )
-    assertEquals(
-      null,
-      engine.regionalGeoFilter(
-        com.example.godseye.GeoRegion("BAD", "Invertido", doubleArrayOf(10.0, 20.0, 0.0, 5.0))
-      )
-    )
+    assertEquals(null, engine.regionalGeoFilter(region("WORLD", listOf(-180.0, -85.0, 180.0, 85.0))))
+    assertEquals(null, engine.regionalGeoFilter(region("BAD", listOf(10.0, 20.0, 0.0, 5.0))))
   }
 }
