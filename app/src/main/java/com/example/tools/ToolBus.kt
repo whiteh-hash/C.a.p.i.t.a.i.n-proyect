@@ -467,13 +467,13 @@ class ToolBus(
                 shizuku.execArgv(arrayOf("rm", "-f", path))
                 Result.success("Captura puntual verificada ($sizeOut bytes) y eliminada temporalmente.")
             }
-            "input_tap" -> runPrivileged(toolName, argsJson, ConsentCategory.UI_INPUT, RiskLevel.HIGH, actor, modelUsed, confirmed, "Toque en pantalla", guardForeground = true) {
+            "input_tap" -> runPrivileged(toolName, argsJson, ConsentCategory.UI_INPUT, RiskLevel.HIGH, actor, modelUsed, confirmed, "Toque en pantalla", guardForeground = true, requiresAppControl = true) {
                 val x = args.optInt("x", -1)
                 val y = args.optInt("y", -1)
                 if (x !in 0..4000 || y !in 0..5000) return@runPrivileged Result.failure(IllegalArgumentException("Coordenadas fuera de rango"))
                 shizuku.execArgv(arrayOf("input", "tap", x.toString(), y.toString())).map { "Toque enviado en ($x, $y)." }
             }
-            "input_swipe" -> runPrivileged(toolName, argsJson, ConsentCategory.UI_INPUT, RiskLevel.HIGH, actor, modelUsed, confirmed, "Deslizamiento en pantalla", guardForeground = true) {
+            "input_swipe" -> runPrivileged(toolName, argsJson, ConsentCategory.UI_INPUT, RiskLevel.HIGH, actor, modelUsed, confirmed, "Deslizamiento en pantalla", guardForeground = true, requiresAppControl = true) {
                 val x1 = args.optInt("x1", -1)
                 val y1 = args.optInt("y1", -1)
                 val x2 = args.optInt("x2", -1)
@@ -485,19 +485,19 @@ class ToolBus(
                 shizuku.execArgv(arrayOf("input", "swipe", x1.toString(), y1.toString(), x2.toString(), y2.toString(), duration.toString()))
                     .map { "Deslizamiento enviado ($x1,$y1)->($x2,$y2)." }
             }
-            "input_keyevent" -> runPrivileged(toolName, argsJson, ConsentCategory.UI_INPUT, RiskLevel.HIGH, actor, modelUsed, confirmed, "Tecla de sistema", guardForeground = true) {
+            "input_keyevent" -> runPrivileged(toolName, argsJson, ConsentCategory.UI_INPUT, RiskLevel.HIGH, actor, modelUsed, confirmed, "Tecla de sistema", guardForeground = true, requiresAppControl = true) {
                 val code = args.optInt("code", -1)
                 if (code !in 1..300) return@runPrivileged Result.failure(IllegalArgumentException("Keyevent inválido"))
                 shizuku.execArgv(arrayOf("input", "keyevent", code.toString())).map { "Keyevent $code enviado." }
             }
-            "input_text" -> runPrivileged(toolName, argsJson, ConsentCategory.UI_INPUT, RiskLevel.HIGH, actor, modelUsed, confirmed, "Escribir texto ASCII", guardForeground = true) {
+            "input_text" -> runPrivileged(toolName, argsJson, ConsentCategory.UI_INPUT, RiskLevel.HIGH, actor, modelUsed, confirmed, "Escribir texto ASCII", guardForeground = true, requiresAppControl = true) {
                 val raw = args.optString("text")
                 if (!asciiTextRegex.matches(raw) || raw.length > 120) {
                     return@runPrivileged Result.failure(IllegalArgumentException("Texto no permitido por validación ASCII"))
                 }
                 shizuku.execArgv(arrayOf("input", "text", raw.replace(" ", "%s"))).map { "Texto enviado." }
             }
-            "type_text_smart" -> runPrivileged(toolName, argsJson, ConsentCategory.UI_INPUT, RiskLevel.MEDIUM, actor, modelUsed, confirmed, "Escritura rápida humana", guardForeground = true) {
+            "type_text_smart" -> runPrivileged(toolName, argsJson, ConsentCategory.UI_INPUT, RiskLevel.MEDIUM, actor, modelUsed, confirmed, "Escritura rápida humana", guardForeground = true, requiresAppControl = true) {
                 val text = args.optString("text")
                 val mode = args.optString("mode", "smart")
                 HumanTypingEngine.typeTextSmart(context, shizuku, text, mode)
@@ -1243,6 +1243,7 @@ class ToolBus(
         summaryTitle: String,
         guardForeground: Boolean = false,
         requiresConfirmation: Boolean = risk.confirmationLevel > 0,
+        requiresAppControl: Boolean = false,
         block: suspend () -> Result<String>
     ): ToolExecutionResult {
         val consented = repository.isConsentAccepted(category.id)
@@ -1262,6 +1263,22 @@ class ToolBus(
                 val reason = "Acción bloqueada sobre aplicación sensible en primer plano ($fg)."
                 repository.appendAudit(actor, toolName, argsJson, modelUsed, state.transportLabel, "BLOCKED", reason)
                 return ToolExecutionResult.Denied(reason)
+            }
+        }
+        if (requiresAppControl) {
+            // Input on the screen must target an app the user set to Controlar in Apps del Capitán.
+            val fg = shizuku.getForegroundPackage()
+            val grant = repository.getAppGrant(fg)
+            val profile = com.example.apps.AppAccessPolicy.decide(
+                action = com.example.apps.AppAction.CLICK,
+                targetPackage = fg,
+                selfPackage = context.packageName,
+                level = com.example.apps.AppAccessLevel.fromId(grant?.level),
+                confirmSensitive = false
+            )
+            if (profile is com.example.apps.AppAccessDecision.Deny) {
+                repository.appendAudit(actor, toolName, argsJson, modelUsed, state.transportLabel, "DENIED", profile.reason.take(160))
+                return ToolExecutionResult.Denied(profile.reason)
             }
         }
         if (requiresConfirmation && !confirmed) {
