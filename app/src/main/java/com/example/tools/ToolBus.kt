@@ -233,6 +233,7 @@ class ToolBus(
             "list_playbooks" -> handleListPlaybooks(actor, modelUsed)
             "save_playbook" -> handleSavePlaybook(args, actor, modelUsed)
             "obtener_vuelos_cercanos" -> handleNearbyFlights(args, argsJson, actor, modelUsed)
+            "internetdb_lookup" -> handleInternetDb(args, argsJson, actor, modelUsed)
             "obtener_satelites" -> handleSatellites(args, argsJson, actor, modelUsed)
             "obtener_sismos" -> handleEarthquakes(args, argsJson, actor, modelUsed)
             "obtener_incendios" -> handleActiveFires(args, argsJson, actor, modelUsed)
@@ -1285,6 +1286,40 @@ class ToolBus(
                 ToolExecutionResult.Denied(msg)
             }
         )
+    }
+
+    private val internetDb = com.example.shodan.InternetDbClient()
+
+    /** Free, keyless InternetDB lookup for public IPv4s the user owns or is authorized to audit. */
+    private suspend fun handleInternetDb(
+        args: JSONObject,
+        argsJson: String,
+        actor: String,
+        modelUsed: String
+    ): ToolExecutionResult {
+        if (!NetworkStatus.isInternetAvailable(context)) {
+            val msg = "Sin conexión a internet: no puedo consultar InternetDB."
+            repository.appendAudit(actor, "consulta_internetdb", argsJson, modelUsed, "NETWORK", "OFFLINE", msg)
+            return ToolExecutionResult.Denied(msg)
+        }
+        val ips = mutableListOf<String>()
+        args.optJSONArray("ips")?.let { arr ->
+            for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let(ips::add)
+        }
+        if (args.optBoolean("use_device_public_ip", false)) {
+            internetDb.devicePublicIpv4()?.let(ips::add)
+                ?: return ToolExecutionResult.Denied("No pude obtener la IP pública del dispositivo. Dime la IP que quieres revisar.")
+        }
+        if (ips.isEmpty()) {
+            return ToolExecutionResult.Denied("Indica una o más IPv4 públicas en 'ips' o usa use_device_public_ip=true.")
+        }
+        val result = internetDb.lookupMany(ips.distinct())
+        val results = result.getJSONArray("results")
+        val found = (0 until results.length()).count { results.getJSONObject(it).optBoolean("found", false) }
+        val payload = result.toString()
+        val summary = "InternetDB: ${results.length()} IP(s) consultadas, $found con datos."
+        repository.appendAudit(actor, "consulta_internetdb", argsJson, modelUsed, "INTERNETDB", "OK", summary.take(120))
+        return ToolExecutionResult.Completed(summary, payload, "INTERNETDB")
     }
 
     private suspend fun handleNearbyFlights(

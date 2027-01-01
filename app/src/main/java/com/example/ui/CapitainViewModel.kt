@@ -1437,7 +1437,11 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun startUiSensors() = sensorsEngine.startUiSensors()
+    fun startUiSensors() {
+        sensorsEngine.startUiSensors()
+        // Fetch a fresh GPS fix when the sensors panel opens; previously it only read a cache that was never filled.
+        viewModelScope.launch { sensorsEngine.refreshLocation(force = true) }
+    }
     fun stopUiSensors() = sensorsEngine.stopUiSensors()
 
     fun addTask(title: String, inMinutes: Int) {

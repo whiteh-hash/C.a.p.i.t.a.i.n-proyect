@@ -149,14 +149,14 @@ class DeviceSensorsEngine(private val context: Context) : SensorEventListener {
             return@withContext cached.copy(locationPermissionGranted = true)
         }
 
-        val priority = if (hasFineLocationPermission()) {
-            Priority.PRIORITY_BALANCED_POWER_ACCURACY
-        } else {
-            Priority.PRIORITY_LOW_POWER
-        }
+        val precise = hasFineLocationPermission()
+        // Precise permission -> real GPS hardware (HIGH_ACCURACY) with a cold-start-friendly timeout.
+        // Coarse only -> network/WiFi fix (BALANCED). Previously BALANCED + 3s never woke the GPS.
+        val priority = if (precise) Priority.PRIORITY_HIGH_ACCURACY else Priority.PRIORITY_BALANCED_POWER_ACCURACY
+        val freshTimeoutMs = if (precise) 20_000L else 8_000L
 
         var location: Location? = runCatching {
-            withTimeoutOrNull(1_200L) {
+            withTimeoutOrNull(1_500L) {
                 suspendCancellableCoroutine<Location?> { cont ->
                     fusedLocationClient.lastLocation
                         .addOnSuccessListener { loc -> if (cont.isActive) cont.resume(loc) }
@@ -168,7 +168,7 @@ class DeviceSensorsEngine(private val context: Context) : SensorEventListener {
         if (location == null || force || now - location.time > maxAgeMs) {
             val cts = CancellationTokenSource()
             val fresh = runCatching {
-                withTimeoutOrNull(3_000L) {
+                withTimeoutOrNull(freshTimeoutMs) {
                     suspendCancellableCoroutine<Location?> { cont ->
                         cont.invokeOnCancellation { cts.cancel() }
                         fusedLocationClient.getCurrentLocation(priority, cts.token)
@@ -178,6 +178,11 @@ class DeviceSensorsEngine(private val context: Context) : SensorEventListener {
                 }
             }.getOrNull()
             if (fresh != null) location = fresh
+        }
+
+        // Fused returned nothing (common indoors / cold start): ask the GPS chip directly.
+        if (location == null && precise) {
+            location = withTimeoutOrNull(20_000L) { singleGpsUpdate() }
         }
 
         if (location == null) {
@@ -200,6 +205,33 @@ class DeviceSensorsEngine(private val context: Context) : SensorEventListener {
         }
         _state.value = updated
         updated
+    }
+
+    /** One-shot fix straight from the GPS provider; caller wraps it in a timeout. */
+    @SuppressLint("MissingPermission")
+    private suspend fun singleGpsUpdate(): Location? = suspendCancellableCoroutine { cont ->
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        // requestSingleUpdate(provider, listener, looper) needs API 30; older devices rely on fused + last-known.
+        if (android.os.Build.VERSION.SDK_INT < 30 || lm == null || !lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            if (cont.isActive) cont.resume(null)
+            return@suspendCancellableCoroutine
+        }
+        val listener = object : android.location.LocationListener {
+            override fun onLocationChanged(location: Location) {
+                lm.removeUpdates(this)
+                if (cont.isActive) cont.resume(location)
+            }
+            @Deprecated("Deprecated in Java")
+            override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) = Unit
+            override fun onProviderDisabled(provider: String) {
+                lm.removeUpdates(this)
+                if (cont.isActive) cont.resume(null)
+            }
+        }
+        cont.invokeOnCancellation { lm.removeUpdates(listener) }
+        runCatching {
+            lm.requestSingleUpdate(LocationManager.GPS_PROVIDER, listener, android.os.Looper.getMainLooper())
+        }.onFailure { if (cont.isActive) cont.resume(null) }
     }
 
     @SuppressLint("MissingPermission")

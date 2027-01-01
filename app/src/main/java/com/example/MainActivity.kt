@@ -755,7 +755,11 @@ private fun CapitainRoot(
                                 onRefreshWeather = {
                                     val hasLoc = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
                                         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                                    if (hasLoc || uiState.settings.defaultCity.isNotBlank()) {
+                                    val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                    if (hasLoc && !hasFine) {
+                                        // Android 12+ may grant only "aproximada": ask for precise GPS explicitly.
+                                        locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION))
+                                    } else if (hasLoc || uiState.settings.defaultCity.isNotBlank()) {
                                         viewModel.refreshWeather()
                                     } else {
                                         locationPermissionLauncher.launch(

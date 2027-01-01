@@ -570,6 +570,17 @@ object ToolSchemas {
                 required = emptyList()
             )
         )
+        // InternetDB is free and keyless: read-only lookup of ONE public IPv4 per entry (max 10).
+        array.put(
+            toolSchema(
+                name = "internetdb_lookup",
+                description = "Consulta gratuita y sin clave (Shodan InternetDB) para IPs públicas IPv4 propias o autorizadas: devuelve puertos abiertos, CPE (software y versión), hostnames, etiquetas y CVE conocidos. Solo lectura, sin escaneos ni banners; los datos se actualizan cada semana. Acepta una lista de IPs (máx. 10) o use_device_public_ip=true para revisar la IP pública de este dispositivo. Responde con los datos crudos: redacta tú la respuesta según lo que pidió el usuario.",
+                properties = JSONObject()
+                    .put("ips", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")).put("description", "Lista de IPv4 públicas, máximo 10"))
+                    .put("use_device_public_ip", JSONObject().put("type", "boolean").put("description", "true para consultar la IP pública actual de este dispositivo")),
+                required = emptyList()
+            )
+        )
         if (FeatureToggles.SHODAN_MODULE_ENABLED && shodanEnabled && ConsentCategory.THREAT_INTEL.id in consentedCategories) {
             array.put(
                 toolSchema(
