@@ -22,6 +22,7 @@ import com.example.scraper.WebScraperEngine
 import com.example.shell.PlaybookStep
 import com.example.shell.WorkspaceShellEngine
 import com.example.shizuku.ShizukuGateway
+import com.example.shodan.ShodanEngine
 import com.example.system.DeviceSensorsEngine
 import com.example.system.EnvironmentReportEngine
 import com.example.system.HumanTypingEngine
@@ -60,7 +61,9 @@ class ToolBus(
     private val voiceEngine: VoiceEngine? = null,
     private val openRouterPoolProvider: () -> OpenRouterPoolSnapshot = { OpenRouterPoolSnapshot() },
     private val godsEyeEngine: GodsEyeDataEngine? = null,
-    private val sensorsEngine: DeviceSensorsEngine? = null
+    private val sensorsEngine: DeviceSensorsEngine? = null,
+    private val shodanEngine: ShodanEngine? = null,
+    private val shodanEnabledProvider: () -> Boolean = { false }
 ) {
     /** Wired by CapitainViewModel so enfocar_camara_globo moves the embedded CesiumJS 3D globe. */
     @Volatile
@@ -130,11 +133,19 @@ class ToolBus(
         consentedCategories: Set<String>,
         shizukuConnected: Boolean
     ): JSONArray {
-        return ToolSchemas.buildOpenRouterToolsSchema(consentedCategories, shizukuConnected)
+        return ToolSchemas.buildOpenRouterToolsSchema(
+            consentedCategories = consentedCategories,
+            shizukuConnected = shizukuConnected,
+            shodanEnabled = shodanEnabledProvider()
+        )
     }
 
     fun getActiveToolNames(consentedCategories: Set<String>, shizukuConnected: Boolean): List<String> {
-        return ToolSchemas.getActiveToolNames(consentedCategories, shizukuConnected)
+        return ToolSchemas.getActiveToolNames(
+            consentedCategories = consentedCategories,
+            shizukuConnected = shizukuConnected,
+            shodanEnabled = shodanEnabledProvider()
+        )
     }
 
     suspend fun execute(
@@ -539,6 +550,33 @@ class ToolBus(
                         .ifBlank { "Sin permisos runtime listados para $pkg." }
                 }
             }
+            "shodan_search" -> runShodan(toolName, argsJson, actor, modelUsed, "Buscar en Shodan") {
+                shodanEngine!!.search(
+                    query = args.optString("query"),
+                    page = args.optInt("page", 1),
+                    maxResults = args.optInt("limit", 10)
+                )
+            }
+            "shodan_host" -> runShodan(toolName, argsJson, actor, modelUsed, "Consultar host en Shodan") {
+                shodanEngine!!.host(args.optString("ip"))
+            }
+            "shodan_count" -> runShodan(toolName, argsJson, actor, modelUsed, "Contar resultados en Shodan") {
+                shodanEngine!!.count(args.optString("query"))
+            }
+            "shodan_dns" -> runShodan(toolName, argsJson, actor, modelUsed, "DNS inverso en Shodan") {
+                shodanEngine!!.reverseDns(args.optString("ip"))
+            }
+            "shodan_api_info" -> runShodan(toolName, argsJson, actor, modelUsed, "Consultar cuota de Shodan") {
+                shodanEngine!!.apiInfo().map { info ->
+                    JSONObject()
+                        .put("plan", info.plan)
+                        .put("query_credits", info.queryCredits)
+                        .put("scan_credits", info.scanCredits)
+                        .put("unlocked", info.unlocked)
+                        .put("rate_limit", info.rateLimit)
+                        .toString()
+                }
+            }
             else -> {
                 repository.appendAudit(actor, toolName, argsJson, modelUsed, "NONE", "DENIED", "Herramienta no registrada")
                 ToolExecutionResult.Denied("Herramienta desconocida: $toolName")
@@ -786,7 +824,12 @@ class ToolBus(
         )
         val summary = env.toSpokenSummary(report)
         repository.appendAudit(actor, "environment_report", "{}", modelUsed, "NATIVE_ENV", "OK", "${report.healthWarnings.size} alertas")
-        return ToolExecutionResult.Completed(summary, env.toJsonString(report), "NATIVE_ENV")
+        val payload = runCatching {
+            JSONObject(env.toJsonString(report))
+                .put("shodan", shodanStatusSummary())
+                .toString()
+        }.getOrDefault(env.toJsonString(report))
+        return ToolExecutionResult.Completed(summary, payload, "NATIVE_ENV")
     }
 
     private suspend fun handleFastTelemetry(actor: String, modelUsed: String): ToolExecutionResult {
@@ -1139,6 +1182,48 @@ class ToolBus(
         )
     }
 
+    private suspend fun runShodan(
+        toolName: String,
+        argsJson: String,
+        actor: String,
+        modelUsed: String,
+        summaryTitle: String,
+        block: suspend () -> Result<String>
+    ): ToolExecutionResult {
+        val category = ConsentCategory.THREAT_INTEL
+        if (!repository.isConsentAccepted(category.id)) {
+            val reason = "Requiere aceptar el consentimiento explícito de \"${category.title}\" en Privilegios."
+            repository.appendAudit(actor, toolName, argsJson, modelUsed, "SHODAN", "DENIED", reason)
+            return ToolExecutionResult.Denied(reason)
+        }
+        val engine = shodanEngine
+        if (engine == null || !shodanEnabledProvider()) {
+            val reason = "Configura tu clave API de Shodan en Ajustes → Sistema para usar esta herramienta."
+            repository.appendAudit(actor, toolName, argsJson, modelUsed, "SHODAN", "UNAVAILABLE", reason)
+            return ToolExecutionResult.Denied(reason)
+        }
+        return block().fold(
+            onSuccess = { payload ->
+                val summary = runCatching { JSONObject(payload).optString("total", summaryTitle) }
+                    .getOrDefault(summaryTitle)
+                    .let { if (it == summaryTitle) "$summaryTitle: consulta completada." else "$summaryTitle: $it resultados." }
+                repository.appendAudit(actor, toolName, argsJson, modelUsed, "SHODAN", "OK", summary.take(120))
+                ToolExecutionResult.Completed(summary, payload, "SHODAN")
+            },
+            onFailure = { err ->
+                val reason = err.message ?: "Error al consultar Shodan"
+                repository.appendAudit(actor, toolName, argsJson, modelUsed, "SHODAN", "ERROR", reason.take(120))
+                ToolExecutionResult.Denied(reason)
+            }
+        )
+    }
+
+    private suspend fun shodanStatusSummary(): JSONObject = JSONObject()
+        .put("configured", shodanEnabledProvider())
+        .put("consented", repository.isConsentAccepted(ConsentCategory.THREAT_INTEL.id))
+        .put("engine_available", shodanEngine != null)
+        .put("enabled_for_model", ConsentCategory.THREAT_INTEL.id in repository.getAcceptedConsentIds() && shodanEnabledProvider())
+
     private suspend fun runPrivileged(
         toolName: String,
         argsJson: String,
@@ -1372,6 +1457,7 @@ class ToolBus(
                     "fires", "incendios", "fuego" -> parsedLayers.add(GodsEyeLayer.FIRES)
                     "hazards", "amenazas", "alertas", "eonet", "tormentas", "volcanes" -> parsedLayers.add(GodsEyeLayer.HAZARDS)
                     "launches", "lanzamientos", "cohetes" -> parsedLayers.add(GodsEyeLayer.LAUNCHES)
+                    "shodan", "exposicion", "exposición", "exposure" -> parsedLayers.add(GodsEyeLayer.SHODAN)
                 }
             }
         }

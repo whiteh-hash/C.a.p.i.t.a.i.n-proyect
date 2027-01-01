@@ -104,7 +104,9 @@ data class SystemSettingsSnapshot(
     val kokoroEndpoint: String = KokoroConfig.DEFAULT_ENDPOINT,
     val kokoroModel: String = KokoroConfig.DEFAULT_MODEL,
     val kokoroKeyMasked: String = "",
-    val cesiumTokenMasked: String = ""
+    val cesiumTokenMasked: String = "",
+    val shodanKeyMasked: String = "",
+    val shodanCreditsSummary: String = ""
 )
 
 @Composable
@@ -138,6 +140,8 @@ fun SystemHubScreen(
     onRefreshFreeModels: () -> Unit = {},
     onSetDefaultAssistant: () -> Unit = {},
     onSaveCesiumIonToken: (String) -> Unit = {},
+    onSaveShodanApiKey: (String) -> Unit = {},
+    onRefreshShodanInfo: () -> Unit = {},
     isBubbleRunning: Boolean = false,
     onToggleBubble: () -> Unit = {}
 ) {
@@ -148,6 +152,7 @@ fun SystemHubScreen(
     var kokoroModelDraft by remember(settings.kokoroModel) { mutableStateOf(settings.kokoroModel) }
     var kokoroKeyDraft by remember { mutableStateOf("") }
     var cesiumTokenDraft by remember { mutableStateOf("") }
+    var shodanKeyDraft by remember { mutableStateOf("") }
 
     Column(
         modifier = modifier
@@ -337,6 +342,56 @@ fun SystemHubScreen(
                                     modifier = Modifier.height(48.dp).testTag("cesium_save_token_button")
                                 ) {
                                     Text("Guardar", maxLines = 1)
+                                }
+                            }
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                OutlinedTextField(
+                                    value = shodanKeyDraft,
+                                    onValueChange = { shodanKeyDraft = it },
+                                    label = {
+                                        Text(
+                                            if (settings.shodanKeyMasked.isNotBlank()) {
+                                                "Shodan API (${settings.shodanKeyMasked})"
+                                            } else {
+                                                "Shodan API Key (exposición pública)"
+                                            }
+                                        )
+                                    },
+                                    supportingText = {
+                                        Text(
+                                            if (settings.shodanCreditsSummary.isNotBlank()) {
+                                                settings.shodanCreditsSummary
+                                            } else {
+                                                "Opcional: clave personal cifrada en Keystore; requiere consentimiento en Privilegios. Solo lectura defensiva."
+                                            }
+                                        )
+                                    },
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f).testTag("shodan_api_key_input")
+                                )
+                                Button(
+                                    onClick = {
+                                        onSaveShodanApiKey(shodanKeyDraft)
+                                        shodanKeyDraft = ""
+                                    },
+                                    modifier = Modifier.height(48.dp).testTag("shodan_save_key_button")
+                                ) {
+                                    Text("Guardar", maxLines = 1)
+                                }
+                            }
+
+                            if (settings.shodanKeyMasked.isNotBlank()) {
+                                OutlinedButton(
+                                    onClick = onRefreshShodanInfo,
+                                    modifier = Modifier.fillMaxWidth().testTag("shodan_refresh_info_button")
+                                ) {
+                                    Text("Consultar cuota de Shodan")
                                 }
                             }
 

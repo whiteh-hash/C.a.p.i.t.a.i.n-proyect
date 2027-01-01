@@ -37,11 +37,17 @@ class ToolContractTest {
         val consentSets = listOf(emptySet<String>()) + ConsentCategory.entries.map { setOf(it.id) } + listOf(allConsents())
         for (consents in consentSets) {
             for (shizuku in listOf(false, true)) {
-                assertEquals(
-                    "Mismatch for consents=$consents shizuku=$shizuku",
-                    schemaNames(consents, shizuku),
-                    ToolSchemas.getActiveToolNames(consents, shizuku)
-                )
+                for (shodan in listOf(false, true)) {
+                    val array = ToolSchemas.buildOpenRouterToolsSchema(consents, shizuku, shodan)
+                    val expected = (0 until array.length()).map {
+                        array.getJSONObject(it).getJSONObject("function").getString("name")
+                    }
+                    assertEquals(
+                        "Mismatch for consents=$consents shizuku=$shizuku shodan=$shodan",
+                        expected,
+                        ToolSchemas.getActiveToolNames(consents, shizuku, shodan)
+                    )
+                }
             }
         }
     }
@@ -69,7 +75,37 @@ class ToolContractTest {
             "type_text_smart", "press_nav_key",
             "grant_permission", "revoke_permission", "set_appops", "get_app_permissions"
         ))
-        assertEquals(95, ToolSchemas.allToolNames().size)
+        assertEquals(100, ToolSchemas.allToolNames().size)
+    }
+
+    @Test
+    fun shodanTools_areOnlyExposedWhenKeyConfiguredAndConsentGranted() {
+        val shodanTools = setOf(
+            "shodan_search", "shodan_host", "shodan_count", "shodan_dns", "shodan_api_info"
+        )
+        val withKeyAndConsent = ToolSchemas.buildOpenRouterToolsSchema(allConsents(), false, shodanEnabled = true)
+        val names = (0 until withKeyAndConsent.length()).map {
+            withKeyAndConsent.getJSONObject(it).getJSONObject("function").getString("name")
+        }
+        assertEquals(100, names.size)
+        assertEquals(shodanTools, names.filter { it.startsWith("shodan_") }.toSet())
+        assertEquals(names, ToolSchemas.getActiveToolNames(allConsents(), false, shodanEnabled = true))
+
+        val withKeyNoConsent = ToolSchemas.buildOpenRouterToolsSchema(emptySet(), false, shodanEnabled = true)
+        assertEquals(57, withKeyNoConsent.length())
+        val noKeyWithConsent = ToolSchemas.buildOpenRouterToolsSchema(allConsents(), false, shodanEnabled = false)
+        assertEquals(95, noKeyWithConsent.length())
+
+        for (i in 0 until withKeyAndConsent.length()) {
+            val fn = withKeyAndConsent.getJSONObject(i).getJSONObject("function")
+            if (fn.getString("name") !in shodanTools) continue
+            val params = fn.getJSONObject("parameters")
+            val props = params.getJSONObject("properties")
+            val required = params.getJSONArray("required")
+            for (r in 0 until required.length()) {
+                assertTrue("required '${required.getString(r)}' missing in ${fn.getString("name")}", props.has(required.getString(r)))
+            }
+        }
     }
 
     @Test

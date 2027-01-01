@@ -40,7 +40,10 @@ import kotlin.math.sqrt
  * Uses both in-memory TTL caching and optional disk caching for battery efficiency.
  * Strictly honest: never synthesizes fake coordinates or events when a feed is offline.
  */
-class GodsEyeDataEngine(cacheDir: File? = null) {
+class GodsEyeDataEngine(
+    cacheDir: File? = null,
+    private val shodanEntitiesProvider: (suspend (GeoRegion) -> Pair<List<GodsEyeEntity>, LayerStatus>)? = null
+) {
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
@@ -200,6 +203,7 @@ class GodsEyeDataEngine(cacheDir: File? = null) {
         GodsEyeLayer.FLIGHTS -> 90_000L
         GodsEyeLayer.QUAKES -> 3 * 60_000L
         GodsEyeLayer.FIRES, GodsEyeLayer.HAZARDS, GodsEyeLayer.SATELLITES, GodsEyeLayer.LAUNCHES -> 10 * 60_000L
+        GodsEyeLayer.SHODAN -> 5 * 60_000L
     }
 
     private fun fetchSingleLayer(
@@ -207,7 +211,7 @@ class GodsEyeDataEngine(cacheDir: File? = null) {
         region: GeoRegion,
         forceRefresh: Boolean
     ): CachedFeed {
-        val isRegionScoped = layer == GodsEyeLayer.FLIGHTS || layer == GodsEyeLayer.FIRES
+        val isRegionScoped = layer == GodsEyeLayer.FLIGHTS || layer == GodsEyeLayer.FIRES || layer == GodsEyeLayer.SHODAN
         val cacheKey = "${layer.name}:${if (isRegionScoped) region.code else "GLOBAL"}"
         val ttl = ttlFor(layer)
         val now = System.currentTimeMillis()
@@ -234,6 +238,13 @@ class GodsEyeDataEngine(cacheDir: File? = null) {
                 GodsEyeLayer.FIRES -> fetchNasaFirmsFires(region)
                 GodsEyeLayer.HAZARDS -> fetchNasaEonetHazards(region)
                 GodsEyeLayer.LAUNCHES -> fetchUpcomingLaunches()
+                GodsEyeLayer.SHODAN -> {
+                    val provider = shodanEntitiesProvider
+                        ?: throw IllegalStateException("Shodan no configurado: añade tu clave en Ajustes → Sistema.")
+                    val (entities, status) = provider(region)
+                    if (!status.ok) throw IllegalStateException(status.note.ifBlank { "Sin datos de Shodan" })
+                    entities to status.note
+                }
             }
         }
         val elapsed = System.currentTimeMillis() - start

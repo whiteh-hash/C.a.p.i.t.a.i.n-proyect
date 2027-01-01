@@ -10,23 +10,26 @@ object ToolSchemas {
      */
     fun getActiveToolNames(
         consentedCategories: Set<String>,
-        shizukuConnected: Boolean
+        shizukuConnected: Boolean,
+        shodanEnabled: Boolean = false
     ): List<String> {
-        val array = buildOpenRouterToolsSchema(consentedCategories, shizukuConnected)
+        val array = buildOpenRouterToolsSchema(consentedCategories, shizukuConnected, shodanEnabled)
         return (0 until array.length()).map {
             array.getJSONObject(it).getJSONObject("function").getString("name")
         }
     }
 
-    /** Full catalog of names (all consents granted, Shizuku connected). Useful for contract tests. */
+    /** Full catalog of names (all consents granted, Shizuku and Shodan enabled). Useful for contract tests. */
     fun allToolNames(): List<String> = getActiveToolNames(
         consentedCategories = ConsentCategory.entries.map { it.id }.toSet(),
-        shizukuConnected = true
+        shizukuConnected = true,
+        shodanEnabled = true
     )
 
     fun buildOpenRouterToolsSchema(
         consentedCategories: Set<String>,
-        shizukuConnected: Boolean
+        shizukuConnected: Boolean,
+        shodanEnabled: Boolean = false
     ): JSONArray {
         val array = JSONArray()
         array.put(
@@ -460,7 +463,7 @@ object ToolSchemas {
                 name = "set_map_layers",
                 description = "Activa, añade o reemplaza capas de datos reales del globo 3D God's Eye sin pedir permiso.",
                 properties = JSONObject()
-                    .put("layers", propString("Lista separada por comas: quakes, flights, satellites, fires, hazards, launches o none"))
+                    .put("layers", propString("Lista separada por comas: quakes, flights, satellites, fires, hazards, launches, shodan o none"))
                     .put("replace", propBool("true para reemplazar capas activas, false para sumar"))
                     .put("refresh", propBool("true para refrescar datos reales en vivo")),
                 required = listOf("layers")
@@ -567,6 +570,51 @@ object ToolSchemas {
                 required = emptyList()
             )
         )
+        if (shodanEnabled && ConsentCategory.THREAT_INTEL.id in consentedCategories) {
+            array.put(
+                toolSchema(
+                    name = "shodan_search",
+                    description = "Consulta de solo lectura al índice público de Shodan para auditoría defensiva de exposición (dispositivos, puertos y servicios públicos). No realiza escaneos ni busca credenciales; los banners se redactan automáticamente.",
+                    properties = JSONObject()
+                        .put("query", propString("Filtro Shodan, ej. 'port:443 country:DO' o 'apache'"))
+                        .put("limit", propInt("Cantidad máxima entre 1 y 25"))
+                        .put("page", propInt("Página de resultados entre 1 y 20")),
+                    required = listOf("query")
+                )
+            )
+            array.put(
+                toolSchema(
+                    name = "shodan_host",
+                    description = "Consulta metadatos públicos de exposición de una IP o host en Shodan (sin vulnerabilidades ni banners sin redactar).",
+                    properties = JSONObject().put("ip", propString("Dirección IP o hostname válido")),
+                    required = listOf("ip")
+                )
+            )
+            array.put(
+                toolSchema(
+                    name = "shodan_count",
+                    description = "Cuenta cuántos registros públicos coinciden con un filtro Shodan sin descargar resultados.",
+                    properties = JSONObject().put("query", propString("Filtro Shodan")),
+                    required = listOf("query")
+                )
+            )
+            array.put(
+                toolSchema(
+                    name = "shodan_dns",
+                    description = "Resuelve inversiones DNS públicas de una IP mediante Shodan.",
+                    properties = JSONObject().put("ip", propString("Dirección IP pública")),
+                    required = listOf("ip")
+                )
+            )
+            array.put(
+                toolSchema(
+                    name = "shodan_api_info",
+                    description = "Consulta el plan y los créditos de consulta disponibles de la clave Shodan configurada.",
+                    properties = JSONObject(),
+                    required = emptyList()
+                )
+            )
+        }
         // Privileged tools require an active Shizuku link in addition to explicit consent.
         if (!shizukuConnected) return array
         if (ConsentCategory.SYSTEM_SETTINGS.id in consentedCategories) {

@@ -15,7 +15,8 @@ enum class GodsEyeLayer(
     SATELLITES("Órbita", "SAT", "CelesTrak"),
     FIRES("Incendios", "INC", "NASA FIRMS"),
     HAZARDS("Amenazas", "AME", "NASA EONET"),
-    LAUNCHES("Lanzamientos", "LAN", "Launch Library 2")
+    LAUNCHES("Lanzamientos", "LAN", "Launch Library 2"),
+    SHODAN("Exposición", "EXP", "Shodan")
 }
 
 @Immutable
@@ -594,6 +595,11 @@ object GeoCatalog {
         }
         if (norm.contains("lanzamiento") || norm.contains("cohete") || norm.contains("spacex")) {
             layers += GodsEyeLayer.LAUNCHES
+        }
+        if (norm.contains("shodan") || norm.contains("exposicion") || norm.contains("exposición") ||
+            norm.contains("dispositivos expuestos") || norm.contains("ip publica") || norm.contains("ip pública")
+        ) {
+            layers += GodsEyeLayer.SHODAN
         }
         if (layers.isEmpty()) {
             return setOf(

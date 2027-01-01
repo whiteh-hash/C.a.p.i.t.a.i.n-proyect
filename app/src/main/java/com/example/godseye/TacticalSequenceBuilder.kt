@@ -281,6 +281,7 @@ object TacticalSequenceBuilder {
         GodsEyeLayer.LAUNCHES -> 3
         GodsEyeLayer.FLIGHTS -> 4
         GodsEyeLayer.SATELLITES -> 5
+        GodsEyeLayer.SHODAN -> 6
     }
 
     private fun wrapDeltaLon(delta: Double): Double {

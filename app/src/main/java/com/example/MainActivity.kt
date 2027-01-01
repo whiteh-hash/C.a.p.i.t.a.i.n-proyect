@@ -874,6 +874,8 @@ private fun CapitainRoot(
                                 onRefreshFreeModels = { viewModel.refreshOpenRouterFreeModels() },
                                 onSetDefaultAssistant = { requestDefaultAssistantRole() },
                                 onSaveCesiumIonToken = { viewModel.saveCesiumIonToken(it) },
+                                onSaveShodanApiKey = { viewModel.saveShodanApiKey(it) },
+                                onRefreshShodanInfo = { viewModel.refreshShodanInfo() },
                                 isBubbleRunning = isBubbleRunning,
                                 onToggleBubble = {
                                     if (isBubbleRunning) {

@@ -77,4 +77,23 @@ class ExampleRobolectricTest {
       assertTrue(prompt.contains("- Herramientas disponibles ahora: ${active.joinToString(", ")}"))
     }
   }
+
+  @Test
+  fun `shodanEngine redacts secrets from banners`() {
+    val engine = com.example.shodan.ShodanEngine { "test-key" }
+    val clean = engine.redactSecrets(
+      "HTTP/1.1 200 OK\r\npassword: supersecret\r\nAuthorization: Bearer abc.def123\r\n"
+    )
+    assertFalse(clean.contains("supersecret"))
+    assertFalse(clean.contains("abc.def123"))
+    assertTrue(clean.contains("[REDACTADO]"))
+  }
+
+  @Test
+  fun `shodanEngine blocks credential harvesting queries`() {
+    val engine = com.example.shodan.ShodanEngine { "test-key" }
+    val result = kotlinx.coroutines.runBlocking { engine.search("password admin") }
+    assertTrue(result.isFailure)
+    assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("política"))
+  }
 }

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -146,6 +147,7 @@ fun SelectedSpatialEntityCard(
             when (entity.layer) {
                 GodsEyeLayer.FLIGHTS -> HUD_GREEN.copy(alpha = 0.65f)
                 GodsEyeLayer.SATELLITES -> ORBIT_CYAN.copy(alpha = 0.65f)
+                GodsEyeLayer.SHODAN -> Color(0xFFF472B6).copy(alpha = 0.65f)
                 else -> AMBER_GLOW.copy(alpha = 0.6f)
             }
         ),
@@ -168,12 +170,14 @@ fun SelectedSpatialEntityCard(
                         imageVector = when (entity.layer) {
                             GodsEyeLayer.FLIGHTS -> Icons.Rounded.Flight
                             GodsEyeLayer.SATELLITES -> Icons.Rounded.RocketLaunch
+                            GodsEyeLayer.SHODAN -> Icons.Rounded.Security
                             else -> Icons.Rounded.Public
                         },
                         contentDescription = entity.layer.label,
                         tint = when (entity.layer) {
                             GodsEyeLayer.FLIGHTS -> HUD_GREEN
                             GodsEyeLayer.SATELLITES -> ORBIT_CYAN
+                            GodsEyeLayer.SHODAN -> Color(0xFFF472B6)
                             else -> AMBER_GLOW
                         },
                         modifier = Modifier.size(15.dp)

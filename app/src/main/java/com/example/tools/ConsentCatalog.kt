@@ -61,6 +61,14 @@ enum class ConsentCategory(
         scopeSummary = "Permite otorgar o revocar permisos en tiempo de ejecución y configurar appops siempre tras confirmación biométrica o PIN.",
         commandsCovered = "pm grant, pm revoke, cmd appops set",
         prohibited = "Nunca opera sobre aplicaciones financieras ni otorga permisos de firma del sistema."
+    ),
+    THREAT_INTEL(
+        id = "threat_intel",
+        title = "Inteligencia de exposición (Shodan)",
+        risk = RiskLevel.MEDIUM,
+        scopeSummary = "Permite consultas de solo lectura al índice público de Shodan con la clave API del usuario para auditoría defensiva de exposición y visualización en el globo 3D.",
+        commandsCovered = "api.shodan.io/shodan/host/search, /shodan/host/{ip}, /shodan/count, /dns/reverse, /api-info",
+        prohibited = "No realiza escaneos activos, explotación ni búsqueda de credenciales; redacta secretos de los banners antes de entregarlos al modelo."
     );
 
     companion object {

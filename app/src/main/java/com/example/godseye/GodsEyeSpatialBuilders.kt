@@ -460,6 +460,7 @@ object GodsEyeSpatialBuilders {
                 GodsEyeLayer.LAUNCHES -> "#F59E0B"
                 GodsEyeLayer.FLIGHTS -> "#5CE1FF"
                 GodsEyeLayer.SATELLITES -> "#A78BFA"
+                GodsEyeLayer.SHODAN -> "#F472B6"
             }
             TacticalActor(
                 code = code,

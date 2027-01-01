@@ -213,6 +213,22 @@ class SecureTokenStore(context: Context) {
         return "${token.take(5)}••••${token.takeLast(4)}"
     }
 
+    fun saveShodanApiKey(rawKey: String) {
+        encryptAndStore(KEY_SHODAN_KEY_DATA, KEY_SHODAN_KEY_IV, rawKey.trim())
+    }
+
+    fun getShodanApiKey(): String = decryptFromStore(KEY_SHODAN_KEY_DATA, KEY_SHODAN_KEY_IV).orEmpty()
+
+    fun hasShodanApiKey(): Boolean =
+        prefs.contains(KEY_SHODAN_KEY_DATA) && prefs.contains(KEY_SHODAN_KEY_IV)
+
+    fun maskedShodanKeyPreview(): String {
+        val key = getShodanApiKey()
+        if (key.isBlank()) return ""
+        if (key.length <= 10) return "••••••"
+        return "${key.take(5)}••••${key.takeLast(4)}"
+    }
+
     fun isAdBlockEnabled(): Boolean = prefs.getBoolean(KEY_AD_BLOCK, true)
     fun setAdBlockEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_AD_BLOCK, enabled).apply()
@@ -379,6 +395,8 @@ class SecureTokenStore(context: Context) {
         private const val KEY_KOKORO_KEY_IV = "kokoro_key_iv"
         private const val KEY_CESIUM_TOKEN_DATA = "cesium_token_data"
         private const val KEY_CESIUM_TOKEN_IV = "cesium_token_iv"
+        private const val KEY_SHODAN_KEY_DATA = "shodan_key_data"
+        private const val KEY_SHODAN_KEY_IV = "shodan_key_iv"
         private const val KEY_AD_BLOCK = "ad_block"
         private const val KEY_READ_NOTIFS = "read_notifs"
         private const val KEY_DEFAULT_CITY = "default_city"

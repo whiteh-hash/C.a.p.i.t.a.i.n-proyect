@@ -7,10 +7,14 @@ import com.example.data.ActionUndoManager
 import com.example.data.CapitainDatabase
 import com.example.data.CapitainRepository
 import com.example.godseye.GodsEyeDataEngine
+import com.example.godseye.GodsEyeEntity
+import com.example.godseye.GodsEyeLayer
+import com.example.godseye.LayerStatus
 import com.example.scraper.WebScraperEngine
 import com.example.security.AppPreferencesDataStore
 import com.example.security.SecureTokenStore
 import com.example.shizuku.ShizukuGateway
+import com.example.shodan.ShodanEngine
 import com.example.shell.WorkspaceShellEngine
 import com.example.system.CapitainMaintenanceWorker
 import com.example.system.CrashLogRecorder
@@ -18,6 +22,7 @@ import com.example.system.DeviceSensorsEngine
 import com.example.system.EnvironmentReportEngine
 import com.example.system.MediaControlEngine
 import com.example.system.WeatherEngine
+import com.example.tools.ConsentCategory
 import com.example.tools.DeviceToolHandlers
 import com.example.tools.ToolBus
 import com.example.voice.VoiceEngine
@@ -40,7 +45,20 @@ class CapitainApp : Application() {
     val shellEngine: WorkspaceShellEngine by lazy { WorkspaceShellEngine(this, shizukuGateway) }
     val scraperEngine: WebScraperEngine by lazy { WebScraperEngine(this, repository) }
     val openRouterClient: OpenRouterClient by lazy { OpenRouterClient() }
-    val godsEyeEngine: GodsEyeDataEngine by lazy { GodsEyeDataEngine(File(cacheDir, "spatial_cache")) }
+    val shodanEngine: ShodanEngine by lazy { ShodanEngine { tokenStore.getShodanApiKey() } }
+    val godsEyeEngine: GodsEyeDataEngine by lazy {
+        GodsEyeDataEngine(File(cacheDir, "spatial_cache")) { region ->
+            if (!repository.isConsentAccepted(ConsentCategory.THREAT_INTEL.id)) {
+                emptyList<GodsEyeEntity>() to LayerStatus(
+                    layer = GodsEyeLayer.SHODAN,
+                    ok = false,
+                    note = "Requiere aceptar el consentimiento de Shodan en Privilegios."
+                )
+            } else {
+                shodanEngine.fetchGlobeEntities(region = region, query = "port:80 OR port:443")
+            }
+        }
+    }
     val sensorsEngine: DeviceSensorsEngine by lazy { DeviceSensorsEngine(this) }
     val weatherEngine: WeatherEngine by lazy { WeatherEngine(this) }
     val mediaEngine: MediaControlEngine by lazy { MediaControlEngine(this) }
@@ -85,7 +103,9 @@ class CapitainApp : Application() {
             voiceEngine = voiceEngine,
             openRouterPoolProvider = { openRouterClient.getPoolSnapshot() },
             godsEyeEngine = godsEyeEngine,
-            sensorsEngine = sensorsEngine
+            sensorsEngine = sensorsEngine,
+            shodanEngine = shodanEngine,
+            shodanEnabledProvider = { tokenStore.hasShodanApiKey() }
         )
     }
 

@@ -357,7 +357,9 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
         kokoroEndpoint = tokenStore.getKokoroEndpoint(),
         kokoroModel = tokenStore.getKokoroModel(),
         kokoroKeyMasked = tokenStore.maskedKokoroKeyPreview(),
-        cesiumTokenMasked = tokenStore.maskedCesiumTokenPreview()
+        cesiumTokenMasked = tokenStore.maskedCesiumTokenPreview(),
+        shodanKeyMasked = tokenStore.maskedShodanKeyPreview(),
+        shodanCreditsSummary = _uiState.value.settings.shodanCreditsSummary
     )
 
     fun updateSettings(updated: SystemSettingsSnapshot) {
@@ -442,6 +444,39 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
             cesiumIonToken = clearToken,
             statusMessage = if (masked.isNotBlank()) "Token Cesium ion guardado en Keystore." else "Token Cesium ion eliminado."
         )
+    }
+
+    fun saveShodanApiKey(rawKey: String) {
+        tokenStore.saveShodanApiKey(rawKey)
+        val masked = tokenStore.maskedShodanKeyPreview()
+        _uiState.value = _uiState.value.copy(
+            settings = _uiState.value.settings.copy(
+                shodanKeyMasked = masked,
+                shodanCreditsSummary = ""
+            ),
+            statusMessage = if (masked.isNotBlank()) "Clave Shodan guardada en Keystore." else "Clave Shodan eliminada."
+        )
+        refreshShodanInfo()
+    }
+
+    fun refreshShodanInfo() {
+        if (!tokenStore.hasShodanApiKey()) {
+            _uiState.value = _uiState.value.copy(
+                settings = _uiState.value.settings.copy(shodanCreditsSummary = "")
+            )
+            return
+        }
+        viewModelScope.launch {
+            val info = app.shodanEngine.apiInfo().getOrElse { err ->
+                _uiState.value = _uiState.value.copy(
+                    statusMessage = err.message ?: "No se pudo consultar la cuota de Shodan."
+                )
+                return@launch
+            }
+            _uiState.value = _uiState.value.copy(
+                settings = _uiState.value.settings.copy(shodanCreditsSummary = info.summary)
+            )
+        }
     }
 
     fun testKokoroVoice() {
@@ -3646,6 +3681,17 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
             )
             environmentEngine.toPromptContext(envSnap)
         }.getOrDefault("")
+        val shodanCtx = buildString {
+            append("- Shodan: ")
+            if (tokenStore.hasShodanApiKey() && ConsentCategory.THREAT_INTEL.id in consentedIds) {
+                append("clave configurada y consentimiento activo; solo consultas defensivas de exposición pública.")
+                val credits = _uiState.value.settings.shodanCreditsSummary
+                if (credits.isNotBlank()) append(' ').append(credits)
+            } else {
+                append("no disponible (requiere clave en Ajustes → Sistema y consentimiento en Privilegios).")
+            }
+        }
+        val fullEnvCtx = listOf(envCtx, shodanCtx).filter { it.isNotBlank() }.joinToString("\n")
         val globeCtx = _uiState.value.activeReport?.godsEyeState?.takeIf { it.active }?.let { g ->
             "activo=${g.active}, region=${g.region.name} (${g.region.code}), locked=${g.hasRegionLock}, capas=${g.activeLayers.joinToString(",") { it.name.lowercase(Locale.ROOT) }}, zoom=${g.zoomLevel.name.lowercase(Locale.ROOT)}, camara=${g.cameraMode.name.lowercase(Locale.ROOT)}, estilo=${g.styleUrlName}, entidades=${g.entities.size}"
         }.orEmpty()
@@ -3658,7 +3704,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
             androidSdk = Build.VERSION.SDK_INT,
             mood = _uiState.value.mood,
             interactionMode = interactionMode,
-            environmentContext = envCtx,
+            environmentContext = fullEnvCtx,
             activeGlobeContext = globeCtx
         )
         messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
