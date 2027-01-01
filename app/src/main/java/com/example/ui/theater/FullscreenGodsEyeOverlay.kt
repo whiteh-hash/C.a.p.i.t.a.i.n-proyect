@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.godseye.GodsEyeShaderMode
+import com.example.godseye.GodsEyeSpatialBuilders
 import com.example.godseye.GodsEyeStage16x9
 import com.example.godseye.GodsEyeState
 import com.example.godseye.GodsEyeZoomLevel
@@ -108,7 +109,9 @@ fun FullscreenGodsEyeOverlay(
     onEnterCockpit: (com.example.godseye.GodsEyeEntity) -> Unit = {},
     onFollowSatellite: (com.example.godseye.GodsEyeEntity) -> Unit = {},
     onShowFlightsTraffic: () -> Unit = {},
-    onExitSpecialMode: () -> Unit = {}
+    onExitSpecialMode: () -> Unit = {},
+    onEnterRouteFlythrough: () -> Unit = {},
+    onEnterTacticalScenario: () -> Unit = {}
 ) {
     var zoneLockPulse by remember { mutableStateOf(false) }
 
@@ -168,6 +171,8 @@ fun FullscreenGodsEyeOverlay(
         val inCockpit = godsEye.cameraMode == com.example.godseye.GodsEyeCameraMode.COCKPIT && godsEye.trackedEntity != null
         val inOrbit = godsEye.cameraMode == com.example.godseye.GodsEyeCameraMode.FOLLOW_SATELLITE && godsEye.trackedEntity != null
         val inFlights = godsEye.cameraMode == com.example.godseye.GodsEyeCameraMode.FLIGHTS_TRAFFIC
+        val inRoute = godsEye.cameraMode == com.example.godseye.GodsEyeCameraMode.ROUTE_FLYTHROUGH
+        val inScenario = godsEye.cameraMode == com.example.godseye.GodsEyeCameraMode.TACTICAL_SCENARIO
         val liveFlightsCount = remember(godsEye.entities) {
             godsEye.entities.count { it.layer == com.example.godseye.GodsEyeLayer.FLIGHTS }
         }
@@ -175,6 +180,70 @@ fun FullscreenGodsEyeOverlay(
             val sats = godsEye.entities.filter { it.layer == com.example.godseye.GodsEyeLayer.SATELLITES }
             sats.firstOrNull { it.id == "cel_25544" || it.label.uppercase().contains("ISS") } ?: sats.firstOrNull()
         }
+
+        // Build real HTTPS photo stops strictly from fetched report panels (zero placeholder images).
+        val realRoutePhotos = remember(session.panels) {
+            session.panels
+                .filter { it.imageUrl.startsWith("https://") }
+                .map { Triple(it.id, it.imageUrl, it.headline.ifBlank { it.eyebrow }) }
+        }
+        val routeData = remember(
+            godsEye.region.code,
+            godsEye.region.lat,
+            godsEye.region.lon,
+            godsEye.region.outline,
+            godsEye.targetRevision,
+            godsEye.entities,
+            godsEye.activeLayers,
+            godsEye.trackedEntityId,
+            userLocation,
+            headlineText,
+            realRoutePhotos
+        ) {
+            GodsEyeSpatialBuilders.buildRouteFlythrough(
+                state = godsEye,
+                userLocation = userLocation,
+                headline = headlineText,
+                realPhotos = realRoutePhotos
+            )
+        }
+        val scenarioData = remember(
+            godsEye.region.code,
+            godsEye.region.lat,
+            godsEye.region.lon,
+            godsEye.targetRevision,
+            godsEye.entities,
+            godsEye.activeLayers,
+            godsEye.selectedEntity,
+            godsEye.trackedEntityId,
+            headlineText
+        ) {
+            GodsEyeSpatialBuilders.buildTacticalScenario(
+                state = godsEye,
+                headline = headlineText
+            )
+        }
+
+        var routeProgress by remember(routeData.sequenceKey, inRoute) { mutableFloatStateOf(0f) }
+        var routePlaying by remember(routeData.sequenceKey, inRoute) { mutableStateOf(inRoute) }
+        var routeFollowCam by remember(inRoute) { mutableStateOf(true) }
+        var sampledElevations by remember(routeData.sequenceKey) { mutableStateOf<List<Double>?>(null) }
+
+        LaunchedEffect(inRoute, routePlaying, routeData.sequenceKey) {
+            if (!inRoute || !routePlaying || !routeData.enabled) return@LaunchedEffect
+            val durationMs = 14_000f
+            val stepMs = 45L
+            while (routePlaying && routeProgress < 1f) {
+                delay(stepMs)
+                routeProgress = (routeProgress + stepMs / durationMs).coerceAtMost(1f)
+            }
+            if (routeProgress >= 1f) {
+                routePlaying = false
+            }
+        }
+
+        val routePayloadJson = remember(routeData) { routeData.toJsonString() }
+        val scenarioPayloadJson = remember(scenarioData) { scenarioData.toJsonString() }
 
         // 1. Live full-bleed centered God's Eye globe with external bottom HUD hidden.
         GodsEyeStage16x9(
@@ -187,6 +256,13 @@ fun FullscreenGodsEyeOverlay(
             headline = headlineText,
             isSpeaking = isSpeaking || session.isPlaying,
             onEntitySelected = onSelectEntityById,
+            routePayload = routePayloadJson,
+            routeProgress = routeProgress,
+            routeFollowCam = routeFollowCam,
+            scenarioPayload = scenarioPayloadJson,
+            onRouteElevationsSampled = { key, elevs ->
+                if (key == routeData.sequenceKey) sampledElevations = elevs
+            },
             modifier = Modifier.fillMaxSize()
         )
 
@@ -199,14 +275,14 @@ fun FullscreenGodsEyeOverlay(
                         colorStops = arrayOf(
                             0.0f to Color.Transparent,
                             0.68f to Color.Transparent,
-                            1.0f to ObsidianVoid.copy(alpha = if (inCockpit) 0.34f else 0.56f)
+                            1.0f to ObsidianVoid.copy(alpha = if (inCockpit || inScenario) 0.34f else 0.56f)
                         )
                     )
                 )
         )
 
-        // 3. Subtle centered targeting reticle (only in country/flights views; Cockpit has its own real HUD).
-        if (!inCockpit && !inOrbit) {
+        // 3. Subtle centered targeting reticle (only in country/flights views; specialized modes have their own HUD).
+        if (!inCockpit && !inOrbit && !inRoute && !inScenario) {
             CenteredTargetingReticle(
                 accentColor = accentColor,
                 radiusFraction = reticleRadiusFraction,
@@ -226,6 +302,38 @@ fun FullscreenGodsEyeOverlay(
             )
         }
 
+        // 3b-route. Cinematic GPS Route Flythrough HUD (elevation profile, tabular metrics, photo stack sync).
+        if (inRoute && routeData.enabled) {
+            RouteFlythroughHudOverlay(
+                route = routeData,
+                sampledElevations = sampledElevations,
+                progress = routeProgress,
+                isPlaying = routePlaying,
+                followCamera = routeFollowCam,
+                onTogglePlay = { routePlaying = !routePlaying },
+                onReplay = {
+                    routeProgress = 0f
+                    routePlaying = true
+                },
+                onSeek = { target ->
+                    routePlaying = false
+                    routeProgress = target
+                },
+                onToggleFollow = { routeFollowCam = !routeFollowCam },
+                onExit = onExitSpecialMode,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // 3b-scenario. Tactical 3D Physical-Object Scenario frame (ESCENARIO header, MAP LINK, azimuth ruler).
+        if (inScenario) {
+            TacticalScenarioFrameOverlay(
+                scenario = scenarioData,
+                onExit = onExitSpecialMode,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
         // 3c. Top-left real news headlines ticker (only real SOURCE panels; zero fake headlines).
         if (godsEye.cameraMode == com.example.godseye.GodsEyeCameraMode.COUNTRY_ORBIT) {
             RealNewsHeadlinesTicker(
@@ -240,7 +348,7 @@ fun FullscreenGodsEyeOverlay(
         }
 
         // 3d. Compact live mode switcher pills (shown only when real telemetry exists for that layer).
-        if (!inCockpit && (liveFlightsCount > 0 || liveIssOrSat != null || inFlights)) {
+        if (!inCockpit && !inRoute && !inScenario && (liveFlightsCount > 0 || liveIssOrSat != null || inFlights || routeData.enabled || scenarioData.actors.isNotEmpty())) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -249,6 +357,42 @@ fun FullscreenGodsEyeOverlay(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (routeData.enabled) {
+                    Surface(
+                        onClick = onEnterRouteFlythrough,
+                        shape = RoundedCornerShape(14.dp),
+                        color = ObsidianVoid.copy(alpha = 0.68f),
+                        border = BorderStroke(0.8.dp, Color(0xFFFF9D2E).copy(alpha = 0.65f)),
+                        modifier = Modifier.testTag("godseye_route_pill")
+                    ) {
+                        Text(
+                            text = "Ruta",
+                            color = Color(0xFFFF9D2E),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+                if (scenarioData.actors.isNotEmpty()) {
+                    Surface(
+                        onClick = onEnterTacticalScenario,
+                        shape = RoundedCornerShape(14.dp),
+                        color = ObsidianVoid.copy(alpha = 0.68f),
+                        border = BorderStroke(0.8.dp, Color(0xFFD93636).copy(alpha = 0.72f)),
+                        modifier = Modifier.testTag("godseye_scenario_pill")
+                    ) {
+                        Text(
+                            text = "Escena 3D",
+                            color = Color(0xFFFCA5A5),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                        )
+                    }
+                }
                 if (liveFlightsCount > 0) {
                     Surface(
                         onClick = { if (inFlights) onExitSpecialMode() else onShowFlightsTraffic() },
@@ -290,7 +434,7 @@ fun FullscreenGodsEyeOverlay(
 
         // 3e. Tapped real spatial entity card (shows Cabina / Seguir órbita actions).
         val tappedEntity = godsEye.selectedEntity
-        if (tappedEntity != null && !inCockpit && !inOrbit) {
+        if (tappedEntity != null && !inCockpit && !inOrbit && !inRoute) {
             SelectedSpatialEntityCard(
                 entity = tappedEntity,
                 onEnterCockpit = onEnterCockpit,
@@ -379,7 +523,7 @@ fun FullscreenGodsEyeOverlay(
                 blurRadius = 10f
             )
         }
-        if (!inCockpit && !inOrbit) {
+        if (!inCockpit && !inOrbit && !inRoute && !inScenario) {
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)

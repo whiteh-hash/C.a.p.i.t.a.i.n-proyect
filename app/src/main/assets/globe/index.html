@@ -249,6 +249,196 @@
       overflow: hidden;
       text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
     }
+
+    /* Cinematic cold steel-blue maritime / tactical grading for TACTICAL_SCENARIO mode */
+    #cesiumContainer.scenario-grade canvas {
+      filter: saturate(0.36) contrast(1.22) brightness(0.76) hue-rotate(-14deg);
+      transition: filter 0.6s ease;
+    }
+
+    /* Route Flythrough Polaroid Photo Stacks */
+    #routePhotoOverlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 18;
+      display: none;
+      overflow: hidden;
+    }
+    #routePhotoOverlay.visible {
+      display: block;
+    }
+    .route-photo-card {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 82px;
+      height: 66px;
+      opacity: 0;
+      transform-origin: 50% 100%;
+      transition: opacity 0.24s ease;
+      will-change: transform, opacity;
+    }
+    .route-photo-back {
+      position: absolute;
+      inset: 0;
+      background: #e2e8f0;
+      border-radius: 5px;
+      border: 2px solid #f8fafc;
+      box-shadow: 0 6px 14px rgba(0, 0, 0, 0.45);
+    }
+    .route-photo-back.back-a {
+      transform: translate(6px, -6px) rotate(8deg);
+      opacity: 0.85;
+    }
+    .route-photo-back.back-b {
+      transform: translate(-5px, -4px) rotate(-7deg);
+      opacity: 0.92;
+    }
+    .route-photo-front {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 5px;
+      overflow: hidden;
+      background: #0f172a;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.58);
+    }
+    .route-photo-front img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .route-photo-tip {
+      position: absolute;
+      left: 50%;
+      bottom: -7px;
+      width: 12px;
+      height: 12px;
+      background: #ffffff;
+      transform: translateX(-50%) rotate(45deg);
+      box-shadow: 2px 2px 6px rgba(0, 0, 0, 0.35);
+      z-index: -1;
+    }
+
+    /* Tactical 3D Scenario A/B/C/D Callout Cards + SVG Leader Lines */
+    #scenarioCalloutOverlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 20;
+      display: none;
+      overflow: hidden;
+    }
+    #scenarioCalloutOverlay.visible {
+      display: block;
+    }
+    #scenarioLeaderSvg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    #scenarioCardsContainer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    .scenario-focus-card {
+      position: absolute;
+      left: 0;
+      top: 0;
+      padding: 4px 8px;
+      border: 1px solid rgba(255, 255, 255, 0.72);
+      border-top: 2px solid #dc2626;
+      background: rgba(8, 16, 24, 0.78);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      color: #f8fafc;
+      max-width: 162px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+      will-change: transform, opacity;
+    }
+    .scenario-focus-title {
+      font-family: monospace;
+      font-size: 9.5px;
+      font-weight: 800;
+      letter-spacing: 0.7px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .scenario-focus-sub {
+      font-family: monospace;
+      font-size: 7.5px;
+      color: #cbd5e1;
+      letter-spacing: 0.45px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .scenario-actor-card {
+      position: absolute;
+      left: 0;
+      top: 0;
+      display: flex;
+      align-items: stretch;
+      pointer-events: auto;
+      cursor: pointer;
+      border: 1px solid rgba(226, 232, 240, 0.55);
+      background: rgba(8, 15, 23, 0.76);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      max-width: 186px;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.52);
+      will-change: transform, opacity;
+    }
+    .scenario-actor-tab {
+      width: 22px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: monospace;
+      font-size: 11px;
+      font-weight: 900;
+      color: #ffffff;
+    }
+    .scenario-actor-body {
+      padding: 4px 7px;
+      min-width: 0;
+    }
+    .scenario-actor-title {
+      font-family: monospace;
+      font-size: 9.5px;
+      font-weight: 800;
+      letter-spacing: 0.55px;
+      color: #f8fafc;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .scenario-actor-sub {
+      font-family: monospace;
+      font-size: 7.2px;
+      color: #cbd5e1;
+      letter-spacing: 0.35px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .scenario-actor-meta {
+      font-family: monospace;
+      font-size: 7.2px;
+      font-weight: 700;
+      color: #7dd3fc;
+      letter-spacing: 0.35px;
+      margin-top: 1px;
+      white-space: nowrap;
+    }
   </style>
 </head>
 <body class="style-normal">
@@ -256,6 +446,11 @@
   <canvas id="fallbackCanvas"></canvas>
   <div id="tacticalGridOverlay" aria-hidden="true"></div>
   <canvas id="tacticalAnimCanvas" aria-hidden="true"></canvas>
+  <div id="routePhotoOverlay" aria-hidden="true"></div>
+  <div id="scenarioCalloutOverlay" aria-hidden="true">
+    <svg id="scenarioLeaderSvg" preserveAspectRatio="none"></svg>
+    <div id="scenarioCardsContainer"></div>
+  </div>
   <div id="calloutOverlay" aria-hidden="true">
     <div id="calloutLeader"></div>
     <div id="calloutPin">
@@ -278,6 +473,7 @@
     window.CESIUM_BASE_URL = './cesium/';
   </script>
   <script src="./cesium/Cesium.js"></script>
+  <script src="./spatial_modes.js"></script>
   <script>
     (function () {
       'use strict';
@@ -1552,6 +1748,15 @@
 
       function updateCalloutPositionCesium() {
         if (!viewer || state.usingFallback || typeof window.Cesium === 'undefined') return;
+        // Dedicated spatial modes handle their own projected overlays cleanly.
+        if (state.cameraMode === 'ROUTE_FLYTHROUGH' || state.cameraMode === 'TACTICAL_SCENARIO') {
+          hideCalloutOverlay();
+          if (tacticalCtx && tacticalCanvas) {
+            tacticalCtx.clearRect(0, 0, tacticalCanvas.width, tacticalCanvas.height);
+          }
+          if (tacticalGridEl) tacticalGridEl.classList.remove('visible');
+          return;
+        }
         // Suppress legacy amber callout card while dynamic tactical documentary overlay is active.
         if (tactical.enabled) {
           hideCalloutOverlay();
@@ -2807,10 +3012,26 @@
           applyTacticalConfig(cfg || tactical, true);
         },
         setCameraMode: function (mode, trackedObj) {
-          var safeMode = ['COUNTRY_ORBIT', 'FLIGHTS_TRAFFIC', 'COCKPIT', 'FOLLOW_SATELLITE'].indexOf(mode) >= 0 ? mode : 'COUNTRY_ORBIT';
+          var allowed = ['COUNTRY_ORBIT', 'FLIGHTS_TRAFFIC', 'COCKPIT', 'FOLLOW_SATELLITE', 'ROUTE_FLYTHROUGH', 'TACTICAL_SCENARIO'];
+          var safeMode = allowed.indexOf(mode) >= 0 ? mode : 'COUNTRY_ORBIT';
           state.cameraMode = safeMode;
           state.trackedEntityId = (trackedObj && trackedObj.id) ? String(trackedObj.id) : null;
           if (!viewer || state.usingFallback || typeof window.Cesium === 'undefined') return;
+
+          if (safeMode !== 'ROUTE_FLYTHROUGH' && safeMode !== 'TACTICAL_SCENARIO') {
+            if (window.CapitainSpatialModes) window.CapitainSpatialModes.clearAll(viewer);
+          }
+
+          if (safeMode === 'ROUTE_FLYTHROUGH' || safeMode === 'TACTICAL_SCENARIO') {
+            stopOrbit(true);
+            hideCalloutOverlay();
+            if (tacticalGridEl) tacticalGridEl.classList.remove('visible');
+            if (tacticalCtx && tacticalCanvas) {
+              tacticalCtx.clearRect(0, 0, tacticalCanvas.width, tacticalCanvas.height);
+            }
+            requestRenderNow();
+            return;
+          }
 
           if (safeMode === 'COUNTRY_ORBIT') {
             clearOrbitalExtras();
@@ -2908,6 +3129,26 @@
         setStyle: function (styleName) {
           applyStyle(String(styleName || 'normal'));
           requestRenderNow();
+        },
+        setRouteFlythrough: function (cfg) {
+          if (viewer && !state.usingFallback && window.CapitainSpatialModes) {
+            window.CapitainSpatialModes.setRouteFlythrough(viewer, cfg);
+          }
+        },
+        setRouteProgress: function (progress, followCam) {
+          if (viewer && !state.usingFallback && window.CapitainSpatialModes) {
+            window.CapitainSpatialModes.setRouteProgress(viewer, progress, followCam);
+          }
+        },
+        setTacticalScenario: function (cfg) {
+          if (viewer && !state.usingFallback && window.CapitainSpatialModes) {
+            window.CapitainSpatialModes.setTacticalScenario(viewer, cfg);
+          }
+        },
+        clearSpatialModes: function () {
+          if (viewer && !state.usingFallback && window.CapitainSpatialModes) {
+            window.CapitainSpatialModes.clearAll(viewer);
+          }
         },
         setDiagnosticStep: function (stepIndex) {
           applyDiagState(stepIndex);

@@ -48,7 +48,9 @@ enum class GodsEyeCameraMode(val label: String) {
     COUNTRY_ORBIT("País"),
     FLIGHTS_TRAFFIC("Vuelos"),
     COCKPIT("Cabina"),
-    FOLLOW_SATELLITE("Órbita ISS")
+    FOLLOW_SATELLITE("Órbita ISS"),
+    ROUTE_FLYTHROUGH("Ruta GPS"),
+    TACTICAL_SCENARIO("Escena 3D")
 }
 
 @Immutable

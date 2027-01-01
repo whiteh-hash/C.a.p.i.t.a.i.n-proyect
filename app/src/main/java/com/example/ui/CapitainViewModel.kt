@@ -2943,6 +2943,25 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun enterGodsEyeRouteFlythrough() {
+        updateCurrentGodsEye { st ->
+            st.copy(
+                cameraMode = GodsEyeCameraMode.ROUTE_FLYTHROUGH,
+                selectedEntity = null,
+                statusBanner = "Ruta GPS · ${st.activeTargetLabel.ifBlank { st.region.name }}"
+            )
+        }
+    }
+
+    fun enterGodsEyeTacticalScenario() {
+        updateCurrentGodsEye { st ->
+            st.copy(
+                cameraMode = GodsEyeCameraMode.TACTICAL_SCENARIO,
+                statusBanner = "Escena 3D · ${st.region.name}"
+            )
+        }
+    }
+
     private suspend fun enterGodsEyeCockpitByQuery(callsignQuery: String, actor: String) {
         var current = currentGodsEyeState()
         if (current == null || !current.active) {

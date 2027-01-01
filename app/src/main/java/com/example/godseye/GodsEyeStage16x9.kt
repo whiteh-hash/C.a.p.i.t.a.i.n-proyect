@@ -120,6 +120,8 @@ private fun mimeTypeForAssetPath(path: String): String {
         lower.endsWith(".woff2") -> "font/woff2"
         lower.endsWith(".woff") -> "font/woff"
         lower.endsWith(".ttf") -> "font/ttf"
+        lower.endsWith(".glb") -> "model/gltf-binary"
+        lower.endsWith(".gltf") -> "model/gltf+json"
         lower.endsWith(".xml") -> "application/xml"
         else -> "application/octet-stream"
     }
@@ -166,7 +168,8 @@ private class CapitainGlobeJsBridge(
     private val onTerrainUpdate: (active: Boolean, imagery: Boolean, buildings: Boolean, reason: String, message: String) -> Unit,
     private val onImageryUpdate: (label: String, reason: String, detail: String) -> Unit,
     private val onGlErrorEvent: (level: String, message: String) -> Unit,
-    private val onDiagUpdate: (step: Int, label: String, glInfo: String, offItems: String) -> Unit
+    private val onDiagUpdate: (step: Int, label: String, glInfo: String, offItems: String) -> Unit,
+    private val onRouteElevationsEvent: (sequenceKey: String, elevations: List<Double>) -> Unit = { _, _ -> }
 ) {
     @JavascriptInterface
     fun onGlobeReady(payloadJson: String) {
@@ -230,6 +233,22 @@ private class CapitainGlobeJsBridge(
             onDiagUpdate(step, label, glInfo, offItems)
         }
     }
+
+    @JavascriptInterface
+    fun onRouteElevations(payloadJson: String) {
+        runCatching {
+            val obj = JSONObject(payloadJson)
+            val key = obj.optString("sequenceKey", "")
+            val arr = obj.optJSONArray("elevations") ?: return
+            val elevs = ArrayList<Double>(arr.length())
+            for (i in 0 until arr.length()) {
+                elevs.add(arr.optDouble(i, 0.0))
+            }
+            if (key.isNotBlank() && elevs.isNotEmpty()) {
+                onRouteElevationsEvent(key, elevs)
+            }
+        }
+    }
 }
 
 /**
@@ -252,7 +271,12 @@ fun GodsEyeStage16x9(
     userLocation: Pair<Double, Double>? = null,
     headline: String = "",
     isSpeaking: Boolean = false,
-    onEntitySelected: (String) -> Unit = {}
+    onEntitySelected: (String) -> Unit = {},
+    routePayload: String = "null",
+    routeProgress: Float = 0f,
+    routeFollowCam: Boolean = true,
+    scenarioPayload: String = "null",
+    onRouteElevationsSampled: (String, List<Double>) -> Unit = { _, _ -> }
 ) {
     if (state.isExpanded && !fullBleed) {
         BackHandler { onToggleExpanded() }
@@ -491,6 +515,41 @@ fun GodsEyeStage16x9(
         )
     }
 
+    // Sync Route Flythrough geometry & photo stacks when active.
+    LaunchedEffect(state.cameraMode, routePayload, globeReady, webViewRef) {
+        val wv = webViewRef ?: return@LaunchedEffect
+        if (!globeReady) return@LaunchedEffect
+        if (state.cameraMode == GodsEyeCameraMode.ROUTE_FLYTHROUGH) {
+            wv.evaluateJavascript(
+                "window.CapitainGlobe&&window.CapitainGlobe.setRouteFlythrough($routePayload);",
+                null
+            )
+        }
+    }
+
+    // Stream route tracker progress to CesiumJS progressive orange line & oblique chase camera.
+    LaunchedEffect(state.cameraMode, routeProgress, routeFollowCam, globeReady, webViewRef) {
+        val wv = webViewRef ?: return@LaunchedEffect
+        if (!globeReady || state.cameraMode != GodsEyeCameraMode.ROUTE_FLYTHROUGH) return@LaunchedEffect
+        val clamped = routeProgress.coerceIn(0f, 1f)
+        wv.evaluateJavascript(
+            "window.CapitainGlobe&&window.CapitainGlobe.setRouteProgress($clamped,$routeFollowCam);",
+            null
+        )
+    }
+
+    // Sync Tactical 3D Physical-Object Scenario (.glb actors, focal triangle, A/B/C/D callouts).
+    LaunchedEffect(state.cameraMode, scenarioPayload, globeReady, webViewRef) {
+        val wv = webViewRef ?: return@LaunchedEffect
+        if (!globeReady) return@LaunchedEffect
+        if (state.cameraMode == GodsEyeCameraMode.TACTICAL_SCENARIO) {
+            wv.evaluateJavascript(
+                "window.CapitainGlobe&&window.CapitainGlobe.setTacticalScenario($scenarioPayload);",
+                null
+            )
+        }
+    }
+
     // Sync authorized GPS marker.
     LaunchedEffect(userLocation, globeReady, webViewRef) {
         val wv = webViewRef ?: return@LaunchedEffect
@@ -564,6 +623,9 @@ fun GodsEyeStage16x9(
                                         if (label.isNotBlank()) diagStepLabel = label
                                         if (glInfo.isNotBlank()) diagGlInfo = glInfo
                                     }
+                                },
+                                onRouteElevationsEvent = { key, elevs ->
+                                    post { onRouteElevationsSampled(key, elevs) }
                                 }
                             ),
                             "CapitainGlobeBridge"

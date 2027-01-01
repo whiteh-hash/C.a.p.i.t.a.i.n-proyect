@@ -163,6 +163,8 @@ fun CommandScreen(
     onGodsEyeFollowSatellite: (GodsEyeEntity) -> Unit = {},
     onGodsEyeShowFlightsTraffic: () -> Unit = {},
     onGodsEyeExitSpecialMode: () -> Unit = {},
+    onGodsEyeEnterRouteFlythrough: () -> Unit = {},
+    onGodsEyeEnterTacticalScenario: () -> Unit = {},
     cesiumIonToken: String = "",
     userLocation: Pair<Double, Double>? = null
 ) {
@@ -323,7 +325,9 @@ fun CommandScreen(
                         onGodsEyeEnterCockpit = onGodsEyeEnterCockpit,
                         onGodsEyeFollowSatellite = onGodsEyeFollowSatellite,
                         onGodsEyeShowFlightsTraffic = onGodsEyeShowFlightsTraffic,
-                        onGodsEyeExitSpecialMode = onGodsEyeExitSpecialMode
+                        onGodsEyeExitSpecialMode = onGodsEyeExitSpecialMode,
+                        onGodsEyeEnterRouteFlythrough = onGodsEyeEnterRouteFlythrough,
+                        onGodsEyeEnterTacticalScenario = onGodsEyeEnterTacticalScenario
                     )
                 }
 

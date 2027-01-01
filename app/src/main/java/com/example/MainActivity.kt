@@ -700,6 +700,8 @@ private fun CapitainRoot(
                                 onGodsEyeFollowSatellite = { viewModel.followGodsEyeSatellite(it) },
                                 onGodsEyeShowFlightsTraffic = { viewModel.enterGodsEyeFlightsTraffic() },
                                 onGodsEyeExitSpecialMode = { viewModel.exitGodsEyeSpecialMode() },
+                                onGodsEyeEnterRouteFlythrough = { viewModel.enterGodsEyeRouteFlythrough() },
+                                onGodsEyeEnterTacticalScenario = { viewModel.enterGodsEyeTacticalScenario() },
                                 cesiumIonToken = uiState.cesiumIonToken,
                                 userLocation = if (sensors.locationPermissionGranted && sensors.latitude != null && sensors.longitude != null) {
                                     sensors.latitude!! to sensors.longitude!!

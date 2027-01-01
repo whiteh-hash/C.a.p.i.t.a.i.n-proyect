@@ -134,7 +134,9 @@ fun ReportTheaterScreen(
     onGodsEyeEnterCockpit: (GodsEyeEntity) -> Unit = {},
     onGodsEyeFollowSatellite: (GodsEyeEntity) -> Unit = {},
     onGodsEyeShowFlightsTraffic: () -> Unit = {},
-    onGodsEyeExitSpecialMode: () -> Unit = {}
+    onGodsEyeExitSpecialMode: () -> Unit = {},
+    onGodsEyeEnterRouteFlythrough: () -> Unit = {},
+    onGodsEyeEnterTacticalScenario: () -> Unit = {}
 ) {
     BackHandler(enabled = session != null) {
         onClose()
@@ -174,6 +176,8 @@ fun ReportTheaterScreen(
             onFollowSatellite = onGodsEyeFollowSatellite,
             onShowFlightsTraffic = onGodsEyeShowFlightsTraffic,
             onExitSpecialMode = onGodsEyeExitSpecialMode,
+            onEnterRouteFlythrough = onGodsEyeEnterRouteFlythrough,
+            onEnterTacticalScenario = onGodsEyeEnterTacticalScenario,
             modifier = modifier
         )
         return
