@@ -359,7 +359,8 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
         kokoroKeyMasked = tokenStore.maskedKokoroKeyPreview(),
         cesiumTokenMasked = tokenStore.maskedCesiumTokenPreview(),
         shodanKeyMasked = tokenStore.maskedShodanKeyPreview(),
-        shodanCreditsSummary = _uiState.value.settings.shodanCreditsSummary
+        shodanCreditsSummary = _uiState.value.settings.shodanCreditsSummary,
+        shodanQueryFilter = tokenStore.getShodanQueryFilter()
     )
 
     fun updateSettings(updated: SystemSettingsSnapshot) {
@@ -457,6 +458,15 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
             statusMessage = if (masked.isNotBlank()) "Clave Shodan guardada en Keystore." else "Clave Shodan eliminada."
         )
         refreshShodanInfo()
+    }
+
+    fun saveShodanQueryFilter(rawFilter: String) {
+        val sanitized = rawFilter.trim().take(200).ifBlank { SecureTokenStore.DEFAULT_SHODAN_QUERY_FILTER }
+        tokenStore.saveShodanQueryFilter(sanitized)
+        _uiState.value = _uiState.value.copy(
+            settings = _uiState.value.settings.copy(shodanQueryFilter = sanitized),
+            statusMessage = "Filtro de servicios Shodan actualizado: $sanitized"
+        )
     }
 
     fun refreshShodanInfo() {

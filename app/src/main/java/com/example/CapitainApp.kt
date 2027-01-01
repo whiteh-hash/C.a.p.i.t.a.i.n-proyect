@@ -55,7 +55,10 @@ class CapitainApp : Application() {
                     note = "Requiere aceptar el consentimiento de Shodan en Privilegios."
                 )
             } else {
-                shodanEngine.fetchGlobeEntities(region = region, query = "port:80 OR port:443")
+                shodanEngine.fetchGlobeEntities(
+                    region = region,
+                    query = tokenStore.getShodanQueryFilter()
+                )
             }
         }
     }

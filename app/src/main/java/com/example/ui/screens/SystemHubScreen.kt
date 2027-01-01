@@ -51,6 +51,7 @@ import com.example.brain.OpenJarvisTelemetrySnapshot
 import com.example.brain.OpenRouterClient
 import com.example.brain.OpenRouterPoolSnapshot
 import com.example.security.CapitainAccentTheme
+import com.example.security.SecureTokenStore
 import com.example.system.DiagnosticCheckItem
 import com.example.system.UpdateCheckResult
 import com.example.ui.theme.AmberAttention
@@ -106,7 +107,8 @@ data class SystemSettingsSnapshot(
     val kokoroKeyMasked: String = "",
     val cesiumTokenMasked: String = "",
     val shodanKeyMasked: String = "",
-    val shodanCreditsSummary: String = ""
+    val shodanCreditsSummary: String = "",
+    val shodanQueryFilter: String = SecureTokenStore.DEFAULT_SHODAN_QUERY_FILTER
 )
 
 @Composable
@@ -141,6 +143,7 @@ fun SystemHubScreen(
     onSetDefaultAssistant: () -> Unit = {},
     onSaveCesiumIonToken: (String) -> Unit = {},
     onSaveShodanApiKey: (String) -> Unit = {},
+    onSaveShodanQueryFilter: (String) -> Unit = {},
     onRefreshShodanInfo: () -> Unit = {},
     isBubbleRunning: Boolean = false,
     onToggleBubble: () -> Unit = {}
@@ -153,6 +156,7 @@ fun SystemHubScreen(
     var kokoroKeyDraft by remember { mutableStateOf("") }
     var cesiumTokenDraft by remember { mutableStateOf("") }
     var shodanKeyDraft by remember { mutableStateOf("") }
+    var shodanQueryDraft by remember(settings.shodanQueryFilter) { mutableStateOf(settings.shodanQueryFilter) }
 
     Column(
         modifier = modifier
@@ -383,6 +387,31 @@ fun SystemHubScreen(
                                     modifier = Modifier.height(48.dp).testTag("shodan_save_key_button")
                                 ) {
                                     Text("Guardar", maxLines = 1)
+                                }
+                            }
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                OutlinedTextField(
+                                    value = shodanQueryDraft,
+                                    onValueChange = { shodanQueryDraft = it },
+                                    label = { Text("Servicios Shodan en el globo") },
+                                    supportingText = {
+                                        Text(
+                                            "Ej.: port:22 OR port:3389 o product:nginx. Los filtros consumen 1 crédito de consulta por búsqueda; sin filtros no consume."
+                                        )
+                                    },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f).testTag("shodan_query_filter_input")
+                                )
+                                Button(
+                                    onClick = { onSaveShodanQueryFilter(shodanQueryDraft) },
+                                    modifier = Modifier.height(48.dp).testTag("shodan_save_query_filter_button")
+                                ) {
+                                    Text("Aplicar", maxLines = 1)
                                 }
                             }
 

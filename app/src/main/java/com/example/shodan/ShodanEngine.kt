@@ -83,17 +83,18 @@ class ShodanEngine(
                 params = mapOf("query" to safe, "page" to safePage.toString()),
                 cacheKey = "search:$safe:$safePage"
             )
-            val results = raw.optJSONArray("results") ?: JSONArray()
+            val matches = matchesArray(raw)
             val out = JSONArray()
-            for (i in 0 until minOf(limit, results.length())) {
-                val item = results.optJSONObject(i) ?: continue
+            for (i in 0 until minOf(limit, matches.length())) {
+                val item = matches.optJSONObject(i) ?: continue
                 out.put(redactedHostSummary(item))
             }
             JSONObject()
                 .put("total", raw.optInt("total", -1))
                 .put("query", safe)
                 .put("page", safePage)
-                .put("results", out)
+                .put("matches", out)
+                .put("credits_note", creditNote(safe, safePage))
                 .toString()
         }
     }
@@ -102,12 +103,21 @@ class ShodanEngine(
         runCatching {
             val safe = safeIp(ip)
             val raw = getJson("/shodan/host/$safe", emptyMap(), cacheKey = "host:$safe")
+            val location = raw.optJSONObject("location")
+            val lat = location?.optDouble("latitude", Double.NaN)?.takeIf { it.isFinite() }
+                ?: raw.optDouble("latitude", Double.NaN).takeIf { it.isFinite() }
+            val lon = location?.optDouble("longitude", Double.NaN)?.takeIf { it.isFinite() }
+                ?: raw.optDouble("longitude", Double.NaN).takeIf { it.isFinite() }
             JSONObject()
-                .put("ip", raw.optString("ip", safe))
-                .put("country", raw.optString("country_name", raw.optString("country", "")))
-                .put("city", raw.optString("city", ""))
-                .put("isp", raw.optString("isp", ""))
-                .put("org", raw.optString("org", ""))
+                .put("ip", ipString(raw, safe))
+                .put("country", location?.optString("country_name", "")?.ifBlank { raw.optString("country_name", raw.optString("country", "")) } ?: raw.optString("country_name", ""))
+                .put("city", location?.optString("city", "")?.ifBlank { raw.optString("city", "") } ?: raw.optString("city", ""))
+                .apply {
+                    if (lat != null) put("latitude", lat)
+                    if (lon != null) put("longitude", lon)
+                }
+                .put("isp", redactSecrets(raw.optString("isp", "")))
+                .put("org", redactSecrets(raw.optString("org", "")))
                 .put("os", raw.optString("os", ""))
                 .put("last_update", raw.optString("last_update", ""))
                 .put("hostnames", raw.optJSONArray("hostnames") ?: JSONArray())
@@ -120,10 +130,11 @@ class ShodanEngine(
     suspend fun count(query: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val safe = safeQuery(query)
-            val raw = getJson("/shodan/count", mapOf("query" to safe), cacheKey = "count:$safe")
+            val raw = getJson("/shodan/host/count", mapOf("query" to safe), cacheKey = "count:$safe")
             JSONObject()
                 .put("total", raw.optInt("total", -1))
                 .put("query", safe)
+                .put("credits_note", "El conteo con /shodan/host/count no consume créditos de consulta.")
                 .toString()
         }
     }
@@ -152,33 +163,32 @@ class ShodanEngine(
             )
         }
         val baseQuery = safeQuery(query)
-        val scopedQuery = if (region.code == "WORLD" || region.bbox.size < 4) {
-            baseQuery
-        } else {
-            "$baseQuery geo:${"%.3f".format(Locale.US, region.bbox[1])},${"%.3f".format(Locale.US, region.bbox[0])},${"%.3f".format(Locale.US, region.bbox[3])},${"%.3f".format(Locale.US, region.bbox[2])}"
-        }
+        val geoFilter = if ("geo:" in baseQuery) null else regionalGeoFilter(region)
+        val scopedQuery = if (geoFilter.isNullOrBlank()) baseQuery else "$baseQuery $geoFilter"
         runCatching {
             val raw = getJson(
                 path = "/shodan/host/search",
                 params = mapOf("query" to scopedQuery, "page" to "1"),
                 cacheKey = "globe:$scopedQuery"
             )
-            val results = raw.optJSONArray("results") ?: JSONArray()
+            val matches = matchesArray(raw)
             val entities = mutableListOf<GodsEyeEntity>()
-            for (i in 0 until minOf(maxResults.coerceIn(1, 40), results.length())) {
-                val item = results.optJSONObject(i) ?: continue
-                val ip = item.optString("ip", "").trim()
-                val lat = item.optDouble("latitude", Double.NaN).takeIf { it.isFinite() }
-                    ?: item.optJSONObject("geo")?.optDouble("lat", Double.NaN)?.takeIf { it.isFinite() }
-                val lon = item.optDouble("longitude", Double.NaN).takeIf { it.isFinite() }
-                    ?: item.optJSONObject("geo")?.optDouble("lon", Double.NaN)?.takeIf { it.isFinite() }
+            for (i in 0 until minOf(maxResults.coerceIn(1, 40), matches.length())) {
+                val item = matches.optJSONObject(i) ?: continue
+                val ip = ipString(item, "")
+                val location = item.optJSONObject("location")
+                val lat = location?.optDouble("latitude", Double.NaN)?.takeIf { it.isFinite() }
+                    ?: item.optDouble("latitude", Double.NaN).takeIf { it.isFinite() }
+                val lon = location?.optDouble("longitude", Double.NaN)?.takeIf { it.isFinite() }
+                    ?: item.optDouble("longitude", Double.NaN).takeIf { it.isFinite() }
                 if (ip.isBlank() || lat == null || lon == null) continue
                 if (lat !in -85.0..85.0 || lon !in -180.0..180.0) continue
                 if (lat == 0.0 && lon == 0.0) continue
                 val port = item.optInt("port", 0)
                 val product = redactSecrets(item.optString("product", ""))
-                val city = item.optString("city", "")
-                val country = item.optString("country_name", item.optString("country", ""))
+                val city = location?.optString("city", "")?.ifBlank { item.optString("city", "") } ?: item.optString("city", "")
+                val country = location?.optString("country_name", "")?.ifBlank { item.optString("country_name", item.optString("country", "")) }
+                    ?: item.optString("country_name", item.optString("country", ""))
                 val isp = redactSecrets(item.optString("isp", ""))
                 val detail = buildString {
                     append("Registro público Shodan")
@@ -206,7 +216,7 @@ class ShodanEngine(
                 ok = true,
                 count = entities.size,
                 latencyMs = System.currentTimeMillis() - start,
-                note = "Índice público Shodan · $scopedQuery"
+                note = "Índice público Shodan · $scopedQuery · ${creditNote(scopedQuery, 1)}"
             )
         }.getOrElse { err ->
             emptyList<GodsEyeEntity>() to status.copy(
@@ -233,18 +243,67 @@ class ShodanEngine(
         return 0L
     }
 
-    private fun redactedHostSummary(item: JSONObject): JSONObject = JSONObject()
-        .put("ip", item.optString("ip", ""))
-        .put("port", item.optInt("port", 0))
-        .put("transport", item.optString("transport", ""))
-        .put("product", redactSecrets(item.optString("product", "")))
-        .put("country", item.optString("country_name", item.optString("country", "")))
-        .put("city", item.optString("city", ""))
-        .put("isp", redactSecrets(item.optString("isp", "")))
-        .put("org", redactSecrets(item.optString("org", "")))
-        .put("hostnames", item.optJSONArray("hostnames") ?: JSONArray())
-        .put("timestamp", item.optString("timestamp", ""))
-        .put("detail", redactSecrets(item.optString("data", "")))
+    /** Shodan's /shodan/host/search returns "matches" (not "results"). */
+    private fun matchesArray(raw: JSONObject): JSONArray =
+        raw.optJSONArray("matches") ?: raw.optJSONArray("results") ?: JSONArray()
+
+    /** Shodan returns the dotted address in "ip_str"; "ip" is a 32-bit integer. */
+    private fun ipString(item: JSONObject, fallback: String): String {
+        val dotted = item.optString("ip_str", "").trim()
+        if (dotted.isNotBlank()) return dotted
+        val alt = item.opt("ip")
+        return (alt as? String)?.trim()?.takeIf { it.isNotBlank() } ?: fallback
+    }
+
+    private fun creditNote(query: String, page: Int): String = when {
+        page > 1 -> "Acceder a páginas > 1 consume 1 crédito de consulta de Shodan."
+        ":" in query -> "Las búsquedas con filtros (por ejemplo port: o geo:) consumen 1 crédito de consulta de Shodan."
+        else -> "Búsqueda sin filtros en la primera página: sin consumo de crédito de consulta."
+    }
+
+    /**
+     * Converts GeoRegion.bbox [minLon, minLat, maxLon, maxLat] into Shodan's
+     * 4-value `geo:` bounding box: top-left (maxLat,minLon), bottom-right (minLat,maxLon).
+     * Returns null if the bbox is missing/invalid, so we never send an inverted filter.
+     */
+    internal fun regionalGeoFilter(region: GeoRegion): String? {
+        if (region.code == "WORLD" || region.bbox.size < 4) return null
+        val minLon = region.bbox[0]
+        val minLat = region.bbox[1]
+        val maxLon = region.bbox[2]
+        val maxLat = region.bbox[3]
+        if (minLat !in -85.0..85.0 || maxLat !in -85.0..85.0 ||
+            minLon !in -180.0..180.0 || maxLon !in -180.0..180.0 ||
+            minLat > maxLat || minLon > maxLon
+        ) return null
+        val f = java.util.Locale.US
+        return "geo:${"%.3f".format(f, maxLat)},${"%.3f".format(f, minLon)},${"%.3f".format(f, minLat)},${"%.3f".format(f, maxLon)}"
+    }
+
+    private fun redactedHostSummary(item: JSONObject): JSONObject {
+        val location = item.optJSONObject("location")
+        val lat = location?.optDouble("latitude", Double.NaN)?.takeIf { it.isFinite() }
+            ?: item.optDouble("latitude", Double.NaN).takeIf { it.isFinite() }
+        val lon = location?.optDouble("longitude", Double.NaN)?.takeIf { it.isFinite() }
+            ?: item.optDouble("longitude", Double.NaN).takeIf { it.isFinite() }
+        return JSONObject()
+            .put("ip", ipString(item, ""))
+            .put("port", item.optInt("port", 0))
+            .put("transport", item.optString("transport", ""))
+            .put("product", redactSecrets(item.optString("product", "")))
+            .put("country", location?.optString("country_name", "")?.ifBlank { item.optString("country_name", item.optString("country", "")) }
+                ?: item.optString("country_name", item.optString("country", "")))
+            .put("city", location?.optString("city", "")?.ifBlank { item.optString("city", "") } ?: item.optString("city", ""))
+            .put("isp", redactSecrets(item.optString("isp", "")))
+            .put("org", redactSecrets(item.optString("org", "")))
+            .put("hostnames", item.optJSONArray("hostnames") ?: JSONArray())
+            .put("timestamp", item.optString("timestamp", ""))
+            .put("detail", redactSecrets(item.optString("data", "")))
+            .apply {
+                if (lat != null) put("latitude", lat)
+                if (lon != null) put("longitude", lon)
+            }
+    }
 
     /** Removes credentials, tokens and private keys from arbitrary banner text. */
     internal fun redactSecrets(raw: String): String {

@@ -229,6 +229,15 @@ class SecureTokenStore(context: Context) {
         return "${key.take(5)}••••${key.takeLast(4)}"
     }
 
+    /** User-selectable service filter for the SHODAN God's Eye layer (not a secret). */
+    fun getShodanQueryFilter(): String =
+        prefs.getString(KEY_SHODAN_QUERY_FILTER, DEFAULT_SHODAN_QUERY_FILTER)
+            ?.trim()?.takeIf { it.isNotBlank() } ?: DEFAULT_SHODAN_QUERY_FILTER
+
+    fun saveShodanQueryFilter(raw: String) {
+        prefs.edit().putString(KEY_SHODAN_QUERY_FILTER, raw.trim().take(200)).apply()
+    }
+
     fun isAdBlockEnabled(): Boolean = prefs.getBoolean(KEY_AD_BLOCK, true)
     fun setAdBlockEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_AD_BLOCK, enabled).apply()
@@ -397,6 +406,9 @@ class SecureTokenStore(context: Context) {
         private const val KEY_CESIUM_TOKEN_IV = "cesium_token_iv"
         private const val KEY_SHODAN_KEY_DATA = "shodan_key_data"
         private const val KEY_SHODAN_KEY_IV = "shodan_key_iv"
+        private const val KEY_SHODAN_QUERY_FILTER = "shodan_query_filter"
+        /** Default defensive service scope for the SHODAN globe layer; configurable in Ajustes → Sistema. */
+        const val DEFAULT_SHODAN_QUERY_FILTER = "port:80 OR port:443"
         private const val KEY_AD_BLOCK = "ad_block"
         private const val KEY_READ_NOTIFS = "read_notifs"
         private const val KEY_DEFAULT_CITY = "default_city"

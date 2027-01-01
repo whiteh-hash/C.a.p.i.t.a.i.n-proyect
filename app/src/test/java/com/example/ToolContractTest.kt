@@ -93,7 +93,7 @@ class ToolContractTest {
 
         val withKeyNoConsent = ToolSchemas.buildOpenRouterToolsSchema(emptySet(), false, shodanEnabled = true)
         assertEquals(57, withKeyNoConsent.length())
-        val noKeyWithConsent = ToolSchemas.buildOpenRouterToolsSchema(allConsents(), false, shodanEnabled = false)
+        val noKeyWithConsent = ToolSchemas.buildOpenRouterToolsSchema(allConsents(), true, shodanEnabled = false)
         assertEquals(95, noKeyWithConsent.length())
 
         for (i in 0 until withKeyAndConsent.length()) {

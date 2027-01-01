@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -95,5 +96,28 @@ class ExampleRobolectricTest {
     val result = kotlinx.coroutines.runBlocking { engine.search("password admin") }
     assertTrue(result.isFailure)
     assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("política"))
+  }
+
+  @Test
+  fun `shodanEngine builds top-left bottom-right geo bbox for regions`() {
+    val engine = com.example.shodan.ShodanEngine { "test-key" }
+    val region = com.example.godseye.GeoRegion(
+      code = "DO",
+      name = "República Dominicana",
+      bbox = doubleArrayOf(-74.5, 17.5, -68.3, 19.9)
+    )
+    assertEquals("geo:19.900,-74.500,17.500,-68.300", engine.regionalGeoFilter(region))
+    assertEquals(
+      null,
+      engine.regionalGeoFilter(
+        com.example.godseye.GeoRegion("WORLD", "Mundo", doubleArrayOf(-180.0, -85.0, 180.0, 85.0))
+      )
+    )
+    assertEquals(
+      null,
+      engine.regionalGeoFilter(
+        com.example.godseye.GeoRegion("BAD", "Invertido", doubleArrayOf(10.0, 20.0, 0.0, 5.0))
+      )
+    )
   }
 }
