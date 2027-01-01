@@ -946,12 +946,15 @@ class VoiceEngine(private val context: Context) {
     }
 
     fun speak(text: String, onFinished: () -> Unit = {}) {
-        if (mediaSilenceActive) {
+        val safeText = text.trim().takeIf {
+            it.isNotBlank() && !it.equals("null", ignoreCase = true) && !it.equals("undefined", ignoreCase = true)
+        }.orEmpty()
+        if (mediaSilenceActive || safeText.isEmpty()) {
             _activeSpokenSegment.value = ""
             onFinished()
             return
         }
-        val beats = SpeechProsodyEngine.buildBeats(text)
+        val beats = SpeechProsodyEngine.buildBeats(safeText)
         if (beats.isEmpty()) {
             _activeSpokenSegment.value = ""
             onFinished()
@@ -1006,6 +1009,8 @@ class VoiceEngine(private val context: Context) {
 
     fun enqueueStreamSentence(sentence: String) {
         val clean = sentence.trim()
+            .takeIf { !it.equals("null", ignoreCase = true) && !it.equals("undefined", ignoreCase = true) }
+            .orEmpty()
         if (clean.isEmpty() || mediaSilenceActive) return
         val canUseKokoro = kokoroConfig.enabled && kokoroConfig.isRemoteReady && !kokoroClient.isCircuitOpen(kokoroConfig)
         if (!ttsReady && !canUseKokoro) {
@@ -1055,7 +1060,11 @@ class VoiceEngine(private val context: Context) {
 
     fun speakQuickStatus(phrase: String) {
         if (mediaSilenceActive || _isListening.value || _isSpeaking.value) return
-        val beats = SpeechProsodyEngine.buildBeats(phrase)
+        val safePhrase = phrase.trim()
+            .takeIf { !it.equals("null", ignoreCase = true) && !it.equals("undefined", ignoreCase = true) }
+            .orEmpty()
+        if (safePhrase.isEmpty()) return
+        val beats = SpeechProsodyEngine.buildBeats(safePhrase)
         val canUseKokoro = kokoroConfig.enabled && kokoroConfig.isRemoteReady && !kokoroClient.isCircuitOpen(kokoroConfig)
         if (beats.isEmpty() || (!ttsReady && !canUseKokoro)) return
         cancelPendingBeat()

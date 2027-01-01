@@ -457,15 +457,18 @@ class OpenRouterClient {
                     if (!resp.isSuccessful) return@use null
                     val body = resp.body?.string().orEmpty()
                     val json = JSONObject(body)
-                    val content = json.optJSONArray("choices")
+                    val message = json.optJSONArray("choices")
                         ?.optJSONObject(0)
                         ?.optJSONObject("message")
-                        ?.optString("content")
-                        .orEmpty()
-                        .replace(Regex("""\s+"""), " ")
-                        .trim()
-                        .trim('"', '“', '”', '«', '»')
-                    content.takeIf { it.isNotBlank() && it.length <= 240 }
+                    val content = if (message == null || message.isNull("content")) {
+                        ""
+                    } else {
+                        message.optString("content", "")
+                            .replace(Regex("""\s+"""), " ")
+                            .trim()
+                            .trim('"', '“', '”', '«', '»')
+                    }
+                    sanitizeModelText(content)?.takeIf { it.length <= 240 }
                 }
             }.getOrNull()
             if (!text.isNullOrBlank()) {
@@ -743,8 +746,8 @@ class OpenRouterClient {
                         if (reportedModel.isNotBlank()) actualModel = reportedModel
                         val choice = json.optJSONArray("choices")?.optJSONObject(0) ?: continue
                         val delta = choice.optJSONObject("delta") ?: continue
-                        val contentChunk = delta.optString("content", "")
-                        if (contentChunk.isNotEmpty() && contentChunk != "null") {
+                        val contentChunk = if (delta.isNull("content")) "" else delta.optString("content", "")
+                        if (contentChunk.isNotEmpty() && !contentChunk.equals("null", ignoreCase = true)) {
                             if (receivedFirstChunk.compareAndSet(false, true)) {
                                 firstChunkWatchdog.cancel(false)
                             }
@@ -806,11 +809,25 @@ class OpenRouterClient {
         }
     }
 
+    /** org.json.optString() turns JSON null into the literal "null"; never surface that to UI or TTS. */
+    internal fun sanitizeModelText(raw: String?): String? {
+        val clean = raw?.trim().orEmpty()
+            .trim('"', '“', '”', '«', '»')
+            .trim()
+        if (clean.isEmpty()) return null
+        if (clean.equals("null", ignoreCase = true) ||
+            clean.equals("JSONObject.NULL", ignoreCase = true) ||
+            clean.equals("undefined", ignoreCase = true)
+        ) return null
+        return clean
+    }
+
     private fun extractErrorMessage(body: String, code: Int): String {
         val parsed = runCatching {
-            JSONObject(body).optJSONObject("error")?.optString("message").orEmpty()
+            val err = JSONObject(body).optJSONObject("error")
+            if (err == null || err.isNull("message")) "" else err.optString("message", "")
         }.getOrDefault("")
-        return parsed.ifBlank { "HTTP $code en OpenRouter" }
+        return sanitizeModelText(parsed) ?: "HTTP $code en OpenRouter"
     }
 
     private class MutableToolBuilder(

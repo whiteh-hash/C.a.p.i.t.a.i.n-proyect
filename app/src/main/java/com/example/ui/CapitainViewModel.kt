@@ -912,11 +912,8 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
                         cancelProgressNarration()
                         applyDynamicMood(isError = true)
                         finishAura(AuraPhase.ERROR, if (outcome.isTokenInvalid) "Token inválido" else "Pool en pausa")
-                        val status = if (outcome.isTokenInvalid) {
-                            outcome.message
-                        } else {
-                            "${outcome.message}"
-                        }
+                        val status = openRouter.sanitizeModelText(outcome.message)
+                            ?: "No se pudo ejecutar la consulta con los modelos disponibles. Revisa tu conexión o intenta de nuevo."
                         _uiState.value = _uiState.value.copy(
                             presenceMode = PresenceMode.ERROR,
                             streamingDraft = "",
@@ -935,7 +932,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
                             callCount = tokenStore.getCallCount()
                         )
                         if (completion.toolCalls.isEmpty()) {
-                            finalText = completion.text
+                            finalText = openRouter.sanitizeModelText(completion.text).orEmpty()
                             if (streamVoiceStarted) {
                                 flushCompletedSentences(forceAll = true)
                                 voice.endStreamSpeech()
@@ -1118,6 +1115,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
 
             cancelProgressNarration()
             ActionLatencyTracker.record("ai_turn", System.currentTimeMillis() - turnStartMs)
+            finalText = openRouter.sanitizeModelText(finalText).orEmpty()
             if (finalText.isBlank()) {
                 finalText = if (toolOutcomeSummaries.isNotEmpty() && !token.isNullOrBlank() && NetworkStatus.isInternetAvailable(app)) {
                     openRouter.generateDynamicUtterance(
@@ -1132,6 +1130,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
                     "El modelo devolvió una respuesta vacía."
                 }
             }
+            finalText = openRouter.sanitizeModelText(finalText) ?: "El modelo devolvió una respuesta vacía."
             applyDynamicMood()
             repository.addEpisode(input, finalText, activeModel, collectedSources.distinctBy { it.second }.take(6))
 
@@ -3237,9 +3236,10 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun speakReply(text: String, actor: String = "UI") {
+        val safeText = openRouter.sanitizeModelText(text) ?: return
         val awaitingAuth = _uiState.value.agentExecutionWindow?.status == AgentExecStatus.AWAITING_AUTH
         val continuous = (actor == "VOICE" && _uiState.value.settings.continuousLoop) || awaitingAuth
-        voice.speak(text.take(900)) {
+        voice.speak(safeText.take(900)) {
             if (continuous && _uiState.value.activeReport == null && _uiState.value.pendingConfirmation == null) {
                 onExternalVoiceTrigger?.invoke()
             }
