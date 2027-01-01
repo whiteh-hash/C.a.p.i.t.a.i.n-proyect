@@ -360,7 +360,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
         kokoroKeyMasked = tokenStore.maskedKokoroKeyPreview(),
         cesiumTokenMasked = tokenStore.maskedCesiumTokenPreview(),
         shodanKeyMasked = tokenStore.maskedShodanKeyPreview(),
-        shodanCreditsSummary = _uiState.value.settings.shodanCreditsSummary,
+        shodanCreditsSummary = "",
         shodanQueryFilter = tokenStore.getShodanQueryFilter()
     )
 
