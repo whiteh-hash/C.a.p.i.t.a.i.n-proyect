@@ -63,7 +63,7 @@ jobs:
         run: gradle --no-daemon --stacktrace :app:assembleDebug
 
       - name: Run unit tests
-        run: ./gradlew --stacktrace :app:testDebugUnitTest
+        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
 
       - name: Upload debug APK and test reports
         if: always()
@@ -125,14 +125,15 @@ jobs:
       - name: Set up Gradle
         if: steps.check_secrets.outputs.ready == 'true'
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
       - name: Decode release keystore and compile release APK
         if: steps.check_secrets.outputs.ready == 'true'
         run: |
-          chmod +x ./gradlew
           trap 'rm -f my-upload-key.jks' EXIT
           echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > my-upload-key.jks
-          KEYSTORE_PATH="$PWD/my-upload-key.jks" ./gradlew --stacktrace :app:assembleRelease
+          KEYSTORE_PATH="$PWD/my-upload-key.jks" gradle --no-daemon --stacktrace :app:assembleRelease
 
       - name: Upload release APK
         if: steps.check_secrets.outputs.ready == 'true'
