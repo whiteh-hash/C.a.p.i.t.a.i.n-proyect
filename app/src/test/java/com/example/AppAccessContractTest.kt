@@ -2,6 +2,7 @@ package com.example
 
 import com.example.tools.ConsentCategory
 import com.example.tools.ToolSchemas
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,10 +17,10 @@ class AppAccessContractTest {
 
     @Test
     fun noToolCanWriteAppProfiles() {
+        // Exact allow-list of app_* tools: any new write-capable tool must be a deliberate change here.
         val names = ToolSchemas.allToolNames()
-        assertFalse(names.any { it.contains("grant") && it.startsWith("app_") })
-        assertFalse(names.contains("app_set_grant"))
-        assertFalse(names.contains("app_set_level"))
+        assertEquals(appTools, names.filter { it.startsWith("app_") }.toSet())
+        assertFalse(names.any { it.startsWith("app_") && (it.contains("set") || it.startsWith("app_grant") || it.startsWith("app_revoke")) })
     }
 
     @Test
