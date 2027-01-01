@@ -1,6 +1,6 @@
 package com.example.brain
 
-import java.util.Locale
+import com.example.tools.ToolContracts
 
 enum class CapitainMood(
     val label: String,
@@ -81,15 +81,16 @@ data class ResearchTelemetry(
  * Hardware/error states only provide factual baseline fallback when the model has not set a mood.
  */
 object PersonalityEngine {
+    /** Resolves canonical tokens and Spanish aliases declared in [ToolContracts]. */
     fun fromModelName(raw: String): CapitainMood? {
-        return when (raw.trim().uppercase(Locale.ROOT)) {
-            "NEUTRAL", "SERENO" -> CapitainMood.NEUTRAL
-            "FOCUSED", "CONCENTRADO" -> CapitainMood.FOCUSED
-            "ENTHUSIASTIC", "ANIMADO" -> CapitainMood.ENTHUSIASTIC
-            "WITTY", "INGENIOSO" -> CapitainMood.WITTY
-            "CONCERNED", "ALERTA" -> CapitainMood.CONCERNED
-            "PROUD", "SATISFECHO" -> CapitainMood.PROUD
-            "CALM", "NOCTURNO" -> CapitainMood.CALM
+        return when (ToolContracts.canonicalMoodToken(raw)) {
+            "NEUTRAL" -> CapitainMood.NEUTRAL
+            "FOCUSED" -> CapitainMood.FOCUSED
+            "ENTHUSIASTIC" -> CapitainMood.ENTHUSIASTIC
+            "WITTY" -> CapitainMood.WITTY
+            "CONCERNED" -> CapitainMood.CONCERNED
+            "PROUD" -> CapitainMood.PROUD
+            "CALM" -> CapitainMood.CALM
             else -> null
         }
     }

@@ -126,8 +126,11 @@ class ToolBus(
         "bitwarden", "1password", "keepass", "lastpass", "authenticator", "authy"
     )
 
-    fun buildOpenRouterToolsSchema(consentedCategories: Set<String>): JSONArray {
-        return ToolSchemas.buildOpenRouterToolsSchema(consentedCategories)
+    fun buildOpenRouterToolsSchema(
+        consentedCategories: Set<String>,
+        shizukuConnected: Boolean
+    ): JSONArray {
+        return ToolSchemas.buildOpenRouterToolsSchema(consentedCategories, shizukuConnected)
     }
 
     fun getActiveToolNames(consentedCategories: Set<String>, shizukuConnected: Boolean): List<String> {
@@ -1392,7 +1395,9 @@ class ToolBus(
         modelUsed: String
     ): ToolExecutionResult {
         val handler = onSelectCountry ?: return ToolExecutionResult.Denied("Control de región/país no disponible.")
-        val region = args.optString("region").trim()
+        val region = args.optString(ToolContracts.COUNTRY_REGION_PARAM)
+            .ifBlank { args.optString(ToolContracts.COUNTRY_REGION_ALIAS) }
+            .trim()
         if (region.isBlank()) return ToolExecutionResult.Denied("Indica el país o región.")
         val lockRegion = args.optBoolean("lock_region", false)
         val zoom = parseZoomLevelOrNull(args.optString("zoom_level"))
@@ -1418,10 +1423,14 @@ class ToolBus(
         val handler = onControlGlobeCamera ?: return ToolExecutionResult.Denied("Control de cámara del globo no disponible.")
         val mode = args.optString("mode").trim().lowercase(java.util.Locale.ROOT)
         if (mode.isBlank()) return ToolExecutionResult.Denied("Indica el modo de cámara.")
-        val target = args.optString("target").trim()
+        val target = args.optString(ToolContracts.GLOBE_TARGET_PARAM)
+            .ifBlank { args.optString(ToolContracts.GLOBE_TARGET_ALIAS) }
+            .trim()
         val zoom = parseZoomLevelOrNull(args.optString("zoom_level"))
-        val style = args.optString("style").trim().lowercase(java.util.Locale.ROOT)
-            .takeIf { it in setOf("normal", "flir", "nvg", "crt", "noir") }
+        val rawStyle = args.optString(ToolContracts.GLOBE_STYLE_PARAM)
+            .ifBlank { args.optString(ToolContracts.GLOBE_STYLE_ALIAS) }
+            .trim().lowercase(java.util.Locale.ROOT)
+        val style = rawStyle.takeIf { it in setOf("normal", "flir", "nvg", "crt", "noir") }
         val altMeters = args.optDoubleOrNull("alt_meters")?.toLong()?.coerceIn(
             com.example.godseye.GodsEyeState.MIN_SAFE_ALTITUDE_METERS,
             com.example.godseye.GodsEyeState.MAX_SAFE_ALTITUDE_METERS

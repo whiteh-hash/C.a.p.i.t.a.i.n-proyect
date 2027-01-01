@@ -368,10 +368,14 @@ class OpenRouterClient {
     ): OpenRouterOutcome = withContext(Dispatchers.IO) {
         refreshFreeCatalogIfNeeded(token, force = false)
         val needsTools = tools != null && tools.length() > 0
+        // Conservative estimate (bytes / 3 for Spanish JSON) used to avoid models
+        // whose context window cannot hold the schemas plus the conversation.
+        val estimatedToolTokens = tools?.toString()?.length?.div(3) ?: 0
         val candidates = buildRankedCandidates(
             requireTools = needsTools,
             requireVision = false,
-            preferredModel = preferredModel
+            preferredModel = preferredModel,
+            estimatedToolTokens = estimatedToolTokens
         )
         executeFailoverChain(token, candidates, messages, tools, onStreamDelta)
     }
@@ -474,14 +478,23 @@ class OpenRouterClient {
     private fun buildRankedCandidates(
         requireTools: Boolean,
         requireVision: Boolean,
-        preferredModel: String
+        preferredModel: String,
+        estimatedToolTokens: Int = 0
     ): List<String> {
         val now = System.currentTimeMillis()
-        val matching = cachedCatalog.filter { entry ->
+        val capabilityMatching = cachedCatalog.filter { entry ->
             val toolsOk = !requireTools || (healthOf(entry.id).supportsToolsOverride ?: entry.supportsTools)
             val visionOk = !requireVision || entry.supportsVision
             toolsOk && visionOk
-        }.ifEmpty {
+        }
+        val contextMatching = if (requireTools && estimatedToolTokens > 0) {
+            val minContext = estimatedToolTokens + CONTEXT_RESERVE_TOKENS
+            val roomy = capabilityMatching.filter {
+                it.contextLength == 0 || it.contextLength >= minContext
+            }
+            roomy.ifEmpty { capabilityMatching }
+        } else capabilityMatching
+        val matching = contextMatching.ifEmpty {
             if (requireVision) VISION_MODEL_POOL.map { FreeModelEntry(it, false, true) }
             else cachedCatalog
         }
@@ -504,13 +517,22 @@ class OpenRouterClient {
         }
 
         val combined = buildList {
-            if (preferredModel.isNotBlank()) add(preferredModel.trim())
+            val preferred = preferredModel.trim()
+            if (preferred.isNotBlank() && (!requireTools || modelSupportsTools(preferred))) {
+                add(preferred)
+            }
             addAll(sorted)
             addAll(fallbackList)
         }.distinct()
 
         // Cap attempts per request so a total outage returns quickly and honestly.
         return combined.take(MAX_FAILOVER_ATTEMPTS)
+    }
+
+    /** Unknown models are allowed so a fresh preferredModel is not blocked by a stale catalog. */
+    private fun modelSupportsTools(modelId: String): Boolean {
+        healthOf(modelId).supportsToolsOverride?.let { return it }
+        return cachedCatalog.firstOrNull { it.id == modelId }?.supportsTools ?: true
     }
 
     private fun executeFailoverChain(
@@ -683,12 +705,17 @@ class OpenRouterClient {
         val receivedFirstChunk = AtomicBoolean(false)
         val timedOutFirstChunk = AtomicBoolean(false)
         val call = client.newCall(request)
+        val firstChunkTimeoutMs = if (tools != null && tools.length() > 0) {
+            FIRST_CHUNK_TIMEOUT_TOOLS_MS
+        } else {
+            FIRST_CHUNK_TIMEOUT_MS
+        }
         val firstChunkWatchdog = firstChunkScheduler.schedule({
             if (!receivedFirstChunk.get()) {
                 timedOutFirstChunk.set(true)
                 call.cancel()
             }
-        }, FIRST_CHUNK_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        }, firstChunkTimeoutMs, TimeUnit.MILLISECONDS)
 
         return try {
             call.execute().use { response ->
@@ -768,7 +795,7 @@ class OpenRouterClient {
         } catch (error: Throwable) {
             when {
                 timedOutFirstChunk.get() ->
-                    OpenRouterOutcome.Failure(0, "Sin respuesta del modelo en 5s")
+                    OpenRouterOutcome.Failure(0, "Sin respuesta del modelo en ${firstChunkTimeoutMs / 1000}s")
                 emittedAnyDelta ->
                     OpenRouterOutcome.Failure(0, "Conexión interrumpida durante streaming: ${error.message}")
                 else ->
@@ -801,6 +828,8 @@ class OpenRouterClient {
         private const val CATALOG_TTL_MS = 6 * 60 * 60_000L
         private const val MAX_FAILOVER_ATTEMPTS = 5
         private const val FIRST_CHUNK_TIMEOUT_MS = 5_000L
+        private const val FIRST_CHUNK_TIMEOUT_TOOLS_MS = 9_000L
+        private const val CONTEXT_RESERVE_TOKENS = 4_000
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private val quickStatusClient: OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(2, TimeUnit.SECONDS)

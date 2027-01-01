@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,11 +22,53 @@ class ExampleRobolectricTest {
 
   @Test
   fun `toolSchemas buildOpenRouter includes launch_app without shizuku`() {
-    val schemaArr = com.example.tools.ToolSchemas.buildOpenRouterToolsSchema(emptySet())
+    val schemaArr = com.example.tools.ToolSchemas.buildOpenRouterToolsSchema(
+      consentedCategories = emptySet(),
+      shizukuConnected = false
+    )
     val names = (0 until schemaArr.length()).map {
       schemaArr.getJSONObject(it).getJSONObject("function").getString("name")
     }
     assertTrue("Expected open_in_app_window in schema: $names", names.contains("open_in_app_window"))
     assertTrue("Expected launch_app in schema: $names", names.contains("launch_app"))
+  }
+
+  @Test
+  fun `systemPrompt tool guidance matches schemas and runtime`() {
+    val prompt = com.example.brain.PersonaContract.buildSystemPrompt(
+      shizukuSnapshot = com.example.shizuku.ShizukuSnapshot(),
+      consentedCategoryIds = emptySet(),
+      activeToolNames = com.example.tools.ToolSchemas.getActiveToolNames(emptySet(), false)
+    )
+    for (mode in com.example.tools.ToolContracts.globeCameraModes) {
+      assertTrue("Prompt missing implemented globe camera mode $mode", prompt.contains(mode))
+    }
+    for (token in com.example.tools.ToolContracts.moodTokens) {
+      assertTrue("Prompt missing mood token $token", prompt.contains(token))
+    }
+    val selectCountryLine = prompt.lineSequence().first { it.contains("select_country (") }
+    assertFalse("Prompt still advertises removed country_code parameter", selectCountryLine.contains("country_code"))
+    assertTrue(selectCountryLine.contains("region"))
+  }
+
+  @Test
+  fun `systemPrompt active tools list matches schemas with all consents`() {
+    val allConsents = com.example.tools.ConsentCategory.entries.map { it.id }.toSet()
+    for (shizukuConnected in listOf(false, true)) {
+      val active = com.example.tools.ToolSchemas.getActiveToolNames(allConsents, shizukuConnected)
+      val snapshot = com.example.shizuku.ShizukuSnapshot(
+        status = if (shizukuConnected) {
+          com.example.shizuku.ShizukuBridgeStatus.CONNECTED_USERSERVICE
+        } else {
+          com.example.shizuku.ShizukuBridgeStatus.NOT_RUNNING
+        }
+      )
+      val prompt = com.example.brain.PersonaContract.buildSystemPrompt(
+        shizukuSnapshot = snapshot,
+        consentedCategoryIds = allConsents,
+        activeToolNames = active
+      )
+      assertTrue(prompt.contains("- Herramientas disponibles ahora: ${active.joinToString(", ")}"))
+    }
   }
 }

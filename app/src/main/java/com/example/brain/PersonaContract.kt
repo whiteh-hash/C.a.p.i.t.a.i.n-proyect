@@ -3,6 +3,7 @@ package com.example.brain
 import com.example.data.FactEntity
 import com.example.shizuku.ShizukuSnapshot
 import com.example.tools.ConsentCategory
+import com.example.tools.ToolContracts
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -48,10 +49,10 @@ object PersonaContract {
         Control total mediante herramientas:
         Tú eliges qué herramientas llamar y en qué orden:
         - Capas del mapa 3D: set_map_layers (quakes, flights, satellites, fires, hazards, launches).
-        - País o región: select_country (region, country_code, lock_region, zoom_level).
-        - Cámara y modos del globo: control_globe_camera (country_orbit, flights_traffic, cockpit, follow_satellite, target_query, zoom_level, alt_meters, shader) y enfocar_camara_globo.
+        - País o región: select_country (${ToolContracts.COUNTRY_REGION_PARAM}, lock_region, zoom_level).
+        - Cámara y modos del globo: control_globe_camera (mode: ${ToolContracts.globeCameraModesDescription}; parámetros: mode, ${ToolContracts.GLOBE_TARGET_PARAM}/${ToolContracts.GLOBE_TARGET_ALIAS}, zoom_level, ${ToolContracts.GLOBE_STYLE_PARAM}/${ToolContracts.GLOBE_STYLE_ALIAS}, alt_meters) y enfocar_camara_globo.
         - Orden y contenido del informe cinematográfico: configure_report_order (título, subtítulo, resumen, section_order y panels_json escritos por ti con datos reales).
-        - Estado de ánimo y prosodia: set_mood (NEUTRAL, FOCUSED, ENTHUSIASTIC, WITTY, CONCERNED, PROUD, CALM o AUTO) cuando el contexto lo amerite.
+        - Estado de ánimo y prosodia: set_mood (${ToolContracts.moodTokens.joinToString(", ")}) cuando el contexto lo amerite.
         - Gestión de overlays/ventanas/enfoque/terminal/rutinas: close_overlays, manage_window, manage_focus_timer, open_terminal, run_playbook, get_morning_brief_data.
 
         Política estricta de autonomía vs. confirmación:

@@ -4,116 +4,30 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object ToolSchemas {
+    /**
+     * Derives the tool names advertised in the system prompt directly from the schemas
+     * actually sent to OpenRouter, so the two can never drift apart or fall out of order.
+     */
     fun getActiveToolNames(
         consentedCategories: Set<String>,
         shizukuConnected: Boolean
     ): List<String> {
-        val names = mutableListOf(
-            "web_search",
-            "web_extract",
-            "device_status",
-            "environment_report",
-            "set_volume",
-            "list_installed_apps",
-            "launch_app",
-            "open_in_app_window",
-            "remember_fact",
-            "forget_fact",
-            "get_weather",
-            "set_flashlight",
-            "set_alarm",
-            "start_timer",
-            "add_task",
-            "list_tasks",
-            "add_note",
-            "search_memory",
-            "get_calendar_events",
-            "search_contacts",
-            "open_dialer",
-            "open_sms",
-            "media_control",
-            "read_recent_notifications",
-            "reply_notification",
-            "read_clipboard",
-            "write_clipboard",
-            "shell_exec",
-            "workspace_list",
-            "workspace_read",
-            "workspace_write",
-            "workspace_search",
-            "workspace_delete",
-            "ubuntu_status",
-            "list_playbooks",
-            "save_playbook",
-            "obtener_vuelos_cercanos",
-            "obtener_satelites",
-            "obtener_sismos",
-            "obtener_incendios",
-            "leer_sensores_dispositivo",
-            "enfocar_camara_globo",
-            "set_map_layers",
-            "select_country",
-            "control_globe_camera",
-            "configure_report_order",
-            "set_mood",
-            "close_overlays",
-            "manage_focus_timer",
-            "manage_window",
-            "open_terminal",
-            "run_playbook",
-            "get_morning_brief_data",
-            "send_message",
-            "place_call",
-            "delete_item",
-            "execute_command"
-        )
-        if (!shizukuConnected) return names
-        if (ConsentCategory.SYSTEM_SETTINGS.id in consentedCategories) {
-            names.addAll(
-                listOf(
-                    "set_brightness",
-                    "set_dnd",
-                    "get_system_setting",
-                    "set_system_setting",
-                    "toggle_dark_mode",
-                    "set_animation_speed",
-                    "set_screen_timeout",
-                    "set_auto_rotate",
-                    "set_font_scale"
-                )
-            )
+        val array = buildOpenRouterToolsSchema(consentedCategories, shizukuConnected)
+        return (0 until array.length()).map {
+            array.getJSONObject(it).getJSONObject("function").getString("name")
         }
-        if (ConsentCategory.NETWORK_POWER.id in consentedCategories) {
-            names.addAll(
-                listOf(
-                    "toggle_wifi",
-                    "toggle_bluetooth",
-                    "set_mobile_data",
-                    "set_nfc",
-                    "set_low_power",
-                    "set_stay_awake",
-                    "set_airplane_mode",
-                    "battery_whitelist",
-                    "set_standby_bucket"
-                )
-            )
-        }
-        if (ConsentCategory.APPS_PACKAGES.id in consentedCategories) {
-            names.addAll(listOf("stop_app", "kill_background_app", "set_app_enabled", "get_app_info"))
-        }
-        if (ConsentCategory.DIAGNOSTICS_CAPTURE.id in consentedCategories) {
-            names.addAll(listOf("get_foreground_app", "get_battery_info", "get_system_telemetry", "list_running_tasks", "get_ui_dump", "capture_screen_meta"))
-        }
-        if (ConsentCategory.UI_INPUT.id in consentedCategories) {
-            names.addAll(listOf("input_tap", "input_swipe", "input_keyevent", "input_text", "type_text_smart", "press_nav_key"))
-        }
-        if (ConsentCategory.APP_PERMISSIONS.id in consentedCategories) {
-            names.addAll(listOf("grant_permission", "revoke_permission", "set_appops", "get_app_permissions"))
-        }
-        return names
     }
 
-    fun buildOpenRouterToolsSchema(consentedCategories: Set<String>): JSONArray {
+    /** Full catalog of names (all consents granted, Shizuku connected). Useful for contract tests. */
+    fun allToolNames(): List<String> = getActiveToolNames(
+        consentedCategories = ConsentCategory.entries.map { it.id }.toSet(),
+        shizukuConnected = true
+    )
+
+    fun buildOpenRouterToolsSchema(
+        consentedCategories: Set<String>,
+        shizukuConnected: Boolean
+    ): JSONArray {
         val array = JSONArray()
         array.put(
             toolSchema(
@@ -557,7 +471,7 @@ object ToolSchemas {
                 name = "select_country",
                 description = "Enfoca y fija (opcionalmente) un país o región en el globo 3D God's Eye.",
                 properties = JSONObject()
-                    .put("region", propString("Nombre o código ISO del país/ciudad (ej. México, Japón, US, Madrid)"))
+                    .put("region", propString("Nombre o código ISO del país/ciudad (ej. México, Japón, US, Madrid); alias aceptado: ${ToolContracts.COUNTRY_REGION_ALIAS}"))
                     .put("lock_region", propBool("true para bloquear el enfoque regional"))
                     .put("zoom_level", propString("global, wide, context o detail")),
                 required = listOf("region")
@@ -566,12 +480,12 @@ object ToolSchemas {
         array.put(
             toolSchema(
                 name = "control_globe_camera",
-                description = "Controla la cámara del globo 3D: volar a región, modo cabina (cockpit), seguir ISS, reiniciar vista global o cambiar estilo visual.",
+                description = "Controla la cámara del globo 3D: volar a región, órbita país, tráfico aéreo, modo cabina (cockpit), seguir ISS/satélite, zoom, estilo visual o reiniciar vista global.",
                 properties = JSONObject()
-                    .put("mode", propString("focus, cockpit, track_iss, zoom, style, reset o open"))
-                    .put("target", propString("Región, ciudad o nombre del estilo si aplica"))
+                    .put("mode", propString(ToolContracts.globeCameraModesDescription))
+                    .put("target", propString("Región, ciudad o nombre del estilo si aplica; alias aceptado: ${ToolContracts.GLOBE_TARGET_ALIAS}"))
                     .put("zoom_level", propString("global, wide, context o detail"))
-                    .put("style", propString("normal, flir, nvg, crt o noir"))
+                    .put("style", propString("normal, flir, nvg, crt o noir; alias aceptado: ${ToolContracts.GLOBE_STYLE_ALIAS}"))
                     .put("alt_meters", propInt("Altitud opcional en metros (500 a 18000000)")),
                 required = listOf("mode")
             )
@@ -595,7 +509,7 @@ object ToolSchemas {
                 name = "set_mood",
                 description = "Cambia explícitamente el estado de ánimo y prosodia de C.A.P.I.T.A.I.N. cuando el contexto lo amerite.",
                 properties = JSONObject()
-                    .put("mood", propString("calma, feliz, alerta, pensativo, enfoque o descanso"))
+                    .put("mood", propString(ToolContracts.setMoodSchemaDescription))
                     .put("reason", propString("Motivo breve del cambio de ánimo")),
                 required = listOf("mood")
             )
@@ -653,6 +567,8 @@ object ToolSchemas {
                 required = emptyList()
             )
         )
+        // Privileged tools require an active Shizuku link in addition to explicit consent.
+        if (!shizukuConnected) return array
         if (ConsentCategory.SYSTEM_SETTINGS.id in consentedCategories) {
             array.put(
                 toolSchema(

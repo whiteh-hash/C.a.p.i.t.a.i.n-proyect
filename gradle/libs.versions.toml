@@ -47,6 +47,7 @@ biometric = "1.1.0"
 kotlinxSerializationJson = "1.12.0"
 workRuntime = "2.12.0"
 coreSplashscreen = "1.2.0"
+orgJson = "20250517"
 
 
 [libraries]
@@ -111,6 +112,7 @@ androidx-biometric = { group = "androidx.biometric", name = "biometric", version
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "workRuntime" }
 androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "coreSplashscreen" }
+org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
 
 
 [plugins]

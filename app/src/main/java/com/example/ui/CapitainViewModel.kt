@@ -75,6 +75,7 @@ import com.example.system.UpdateCheckResult
 import com.example.system.WeatherReport
 import com.example.tools.ConsentCategory
 import com.example.tools.PendingConfirmation
+import com.example.tools.ToolContracts
 import com.example.tools.ToolExecutionResult
 import com.example.ui.screens.FocusMode
 import com.example.ui.screens.FocusTimerState
@@ -784,7 +785,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
 
             val snap = shizuku.refreshState()
             val consentedIds = repository.getAcceptedConsentIds()
-            val toolsSchema = toolBus.buildOpenRouterToolsSchema(consentedIds)
+            val toolsSchema = toolBus.buildOpenRouterToolsSchema(consentedIds, snap.isConnected)
             val interactionMode = when {
                 actor == "HOME_ASSIST" -> InteractionMode.HOME_ASSIST
                 input.contains("investiga", ignoreCase = true) -> InteractionMode.DEEP_RESEARCH
@@ -904,7 +905,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
                         }
                         val assistantMsg = JSONObject()
                             .put("role", "assistant")
-                            .put("content", if (completion.text.isBlank()) JSONObject.NULL else completion.text)
+                            .put("content", completion.text)
                             .put(
                                 "tool_calls",
                                 JSONArray().apply {
@@ -3841,7 +3842,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
         }
 
         app.toolBus.onSetMood = { moodName, reason ->
-            if (moodName.trim().equals("AUTO", ignoreCase = true)) {
+            if (moodName.trim().equals(ToolContracts.AUTO_MOOD, ignoreCase = true)) {
                 _uiState.value = _uiState.value.copy(manualMoodOverride = null)
                 val resolved = applyDynamicMood()
                 Result.success("Ánimo en automático (${resolved.label}). ${reason.take(80)}".trim())
