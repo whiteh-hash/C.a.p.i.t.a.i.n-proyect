@@ -206,7 +206,7 @@ class GodsEyeDataEngine(
         GodsEyeLayer.SHODAN -> 5 * 60_000L
     }
 
-    private fun fetchSingleLayer(
+    private suspend fun fetchSingleLayer(
         layer: GodsEyeLayer,
         region: GeoRegion,
         forceRefresh: Boolean
