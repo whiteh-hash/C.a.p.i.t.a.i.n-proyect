@@ -574,9 +574,14 @@ object ToolSchemas {
             array.put(
                 toolSchema(
                     name = "shodan_search",
-                    description = "Consulta de solo lectura al índice público de Shodan para auditoría defensiva de exposición (dispositivos, puertos y servicios públicos). No realiza escaneos ni busca credenciales; los banners se redactan automáticamente. Los filtros (ej. 'port:', 'geo:') y page>1 consumen 1 crédito de consulta; sin filtros en la página 1 no consumen créditos. Para solo contar sin gastar créditos usa shodan_count.",
+                    description = "Consulta de solo lectura al índice público de Shodan para auditoría defensiva de exposición (dispositivos, puertos, servicios públicos y cámaras públicas). No realiza escaneos ni busca credenciales; los banners se redactan automáticamente. Los filtros (ej. 'port:', 'geo:') y page>1 consumen 1 crédito de consulta; sin filtros en la página 1 no consumen créditos. Para solo contar sin gastar créditos usa shodan_count.",
                     properties = JSONObject()
-                        .put("query", propString("Filtro Shodan, ej. 'port:443 country:DO' o 'apache'"))
+                        .put(
+                            "query",
+                            propString(
+                                "Filtro Shodan, ej. 'port:443 country:DO', 'apache' o 'has_screenshot:true' para cámaras públicas"
+                            )
+                        )
                         .put("limit", propInt("Cantidad máxima entre 1 y 25"))
                         .put("page", propInt("Página de resultados entre 1 y 20")),
                     required = listOf("query")

@@ -145,6 +145,7 @@ fun SystemHubScreen(
     onSaveShodanApiKey: (String) -> Unit = {},
     onSaveShodanQueryFilter: (String) -> Unit = {},
     onRefreshShodanInfo: () -> Unit = {},
+    shodanConsentAccepted: Boolean = false,
     isBubbleRunning: Boolean = false,
     onToggleBubble: () -> Unit = {}
 ) {
@@ -368,10 +369,10 @@ fun SystemHubScreen(
                                     },
                                     supportingText = {
                                         Text(
-                                            if (settings.shodanCreditsSummary.isNotBlank()) {
-                                                settings.shodanCreditsSummary
-                                            } else {
-                                                "Opcional: clave personal cifrada en Keystore; requiere consentimiento en Privilegios. Solo lectura defensiva."
+                                            when {
+                                                settings.shodanCreditsSummary.isNotBlank() -> settings.shodanCreditsSummary
+                                                shodanConsentAccepted -> "Clave cifrada en Keystore y consentimiento Shodan activo."
+                                                else -> "Clave cifrada en Keystore. Falta el consentimiento: actívalo en Privilegios → Inteligencia de exposición (Shodan) o con 'Conceder acceso total'."
                                             }
                                         )
                                     },
@@ -413,6 +414,21 @@ fun SystemHubScreen(
                                 ) {
                                     Text("Aplicar", maxLines = 1)
                                 }
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    shodanQueryDraft = SecureTokenStore.SHODAN_PUBLIC_CAMERAS_QUERY
+                                    onSaveShodanQueryFilter(SecureTokenStore.SHODAN_PUBLIC_CAMERAS_QUERY)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("shodan_public_cameras_button")
+                            ) {
+                                Text(
+                                    "Cámaras públicas: aplica el filtro has_screenshot:true y muéstralas en la capa Exposición del globo.",
+                                    maxLines = 2
+                                )
                             }
 
                             if (settings.shodanKeyMasked.isNotBlank()) {

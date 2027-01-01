@@ -116,6 +116,7 @@ import com.example.assist.CapitainVoiceInteractionService
 import com.example.system.CapitainTileService
 import com.example.system.IncomingAction
 import com.example.system.ShareIntentHandler
+import com.example.tools.ConsentCategory
 import com.example.tools.PendingConfirmation
 import com.example.ui.AppDestination
 import com.example.ui.CapitainViewModel
@@ -834,6 +835,7 @@ private fun CapitainRoot(
                                 onRefresh = { viewModel.refreshShizuku() },
                                 onRequestShizuku = { viewModel.requestShizukuPermission() },
                                 onConsentDecision = { cat, accepted -> viewModel.grantOrRevokeConsent(cat, accepted) },
+                                onGrantAll = { viewModel.grantAllConsents() },
                                 onToggleReducedMotion = { viewModel.toggleReducedMotion(it) },
                                 onKillSwitch = { viewModel.killSwitchAll() }
                             )
@@ -875,6 +877,7 @@ private fun CapitainRoot(
                                 onSetDefaultAssistant = { requestDefaultAssistantRole() },
                                 onSaveCesiumIonToken = { viewModel.saveCesiumIonToken(it) },
                                 onSaveShodanApiKey = { viewModel.saveShodanApiKey(it) },
+                                shodanConsentAccepted = consents[ConsentCategory.THREAT_INTEL.id]?.accepted == true,
                                 onSaveShodanQueryFilter = { viewModel.saveShodanQueryFilter(it) },
                                 onRefreshShodanInfo = { viewModel.refreshShodanInfo() },
                                 isBubbleRunning = isBubbleRunning,

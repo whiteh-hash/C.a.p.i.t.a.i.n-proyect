@@ -409,6 +409,9 @@ class SecureTokenStore(context: Context) {
         private const val KEY_SHODAN_QUERY_FILTER = "shodan_query_filter"
         /** Default defensive service scope for the SHODAN globe layer; configurable in Ajustes → Sistema. */
         const val DEFAULT_SHODAN_QUERY_FILTER = "port:80 OR port:443"
+
+        /** One-tap query for publicly exposed cameras (screenshots available) used by the Shodan globe layer. */
+        const val SHODAN_PUBLIC_CAMERAS_QUERY = "has_screenshot:true"
         private const val KEY_AD_BLOCK = "ad_block"
         private const val KEY_READ_NOTIFS = "read_notifs"
         private const val KEY_DEFAULT_CITY = "default_city"

@@ -468,6 +468,20 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
             settings = _uiState.value.settings.copy(shodanQueryFilter = sanitized),
             statusMessage = "Filtro de servicios Shodan actualizado: $sanitized"
         )
+        if (sanitized.equals(SecureTokenStore.SHODAN_PUBLIC_CAMERAS_QUERY, ignoreCase = true) &&
+            tokenStore.hasShodanApiKey() &&
+            repository.isConsentAccepted(ConsentCategory.THREAT_INTEL.id)
+        ) {
+            ensureShodanGlobeLayer()
+        }
+    }
+
+    /** Activates the Shodan exposure layer in the open God's Eye globe so cameras/services show immediately. */
+    private fun ensureShodanGlobeLayer() {
+        val state = currentGodsEyeState() ?: return
+        if (GodsEyeLayer.SHODAN in state.activeLayers) return
+        updateCurrentGodsEye { it.copy(activeLayers = it.activeLayers + GodsEyeLayer.SHODAN) }
+        refreshGodsEyeLayers(state.region, state.activeLayers + GodsEyeLayer.SHODAN, forceRefresh = true)
     }
 
     fun refreshShodanInfo() {
@@ -2288,6 +2302,18 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /** Grants every consent category at once after the user accepts the global disclosure. */
+    fun grantAllConsents() {
+        viewModelScope.launch {
+            ConsentCategory.entries.forEach { category ->
+                repository.recordConsent(category.id, ConsentCategory.DISCLOSURE_VERSION, true)
+            }
+            _uiState.value = _uiState.value.copy(
+                statusMessage = "Acceso total concedido: ${ConsentCategory.entries.size} categorías activas."
+            )
+        }
+    }
+
     fun refreshShizuku() {
         val snap = shizuku.refreshState()
         refreshDiagnostics()
@@ -3695,7 +3721,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
         val shodanCtx = buildString {
             append("- Shodan: ")
             if (tokenStore.hasShodanApiKey() && ConsentCategory.THREAT_INTEL.id in consentedIds) {
-                append("clave configurada y consentimiento activo; solo consultas defensivas de exposición pública.")
+                append("clave configurada y consentimiento activo; consultas defensivas de exposición pública, incluidas cámaras públicas (ej. has_screenshot:true).")
                 val credits = _uiState.value.settings.shodanCreditsSummary
                 if (credits.isNotBlank()) append(' ').append(credits)
             } else {

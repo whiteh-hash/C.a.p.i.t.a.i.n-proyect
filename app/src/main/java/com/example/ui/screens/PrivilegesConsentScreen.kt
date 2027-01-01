@@ -66,11 +66,13 @@ fun PrivilegesConsentScreen(
     onRefresh: () -> Unit,
     onRequestShizuku: () -> Unit,
     onConsentDecision: (ConsentCategory, Boolean) -> Unit,
+    onGrantAll: () -> Unit = {},
     onToggleReducedMotion: (Boolean) -> Unit,
     onKillSwitch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var pendingDialogCategory by remember { mutableStateOf<ConsentCategory?>(null) }
+    var showGrantAllDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -105,6 +107,43 @@ fun PrivilegesConsentScreen(
                     onRefresh = onRefresh,
                     onRequestPermission = onRequestShizuku
                 )
+            }
+
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = ObsidianElevated,
+                    border = BorderStroke(1.dp, CyanPresence.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "Acceso total del Capitán",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Concede las ${ConsentCategory.entries.size} categorías de una vez, incluida la consulta Shodan de exposición pública (cámaras, dispositivos y servicios). Cada categoría sigue siendo revocable aquí o con el interruptor general.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = { showGrantAllDialog = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = CyanPresence, contentColor = ObsidianVoid),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("consent_grant_all_button")
+                        ) {
+                            Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Conceder acceso total")
+                        }
+                    }
+                }
             }
 
             items(ConsentCategory.entries) { category ->
@@ -174,6 +213,32 @@ fun PrivilegesConsentScreen(
                 Spacer(modifier = Modifier.height(12.dp))
             }
         }
+    }
+
+    if (showGrantAllDialog) {
+        AlertDialog(
+            onDismissRequest = { showGrantAllDialog = false },
+            title = { Text("¿Conceder acceso total?") },
+            text = {
+                Text(
+                    "Se activarán las ${ConsentCategory.entries.size} categorías: " +
+                        ConsentCategory.entries.joinToString(", ") { it.title } +
+                        ". Las herramientas privilegiadas del sistema seguirán exigiendo Shizuku conectado y su confirmación."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onGrantAll()
+                        showGrantAllDialog = false
+                    },
+                    modifier = Modifier.testTag("consent_grant_all_confirm")
+                ) { Text("Conceder todo") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGrantAllDialog = false }) { Text("Cancelar") }
+            }
+        )
     }
 
     pendingDialogCategory?.let { category ->
