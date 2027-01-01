@@ -249,8 +249,8 @@ class ShodanEngine(
     /** Removes credentials, tokens and private keys from arbitrary banner text. */
     internal fun redactSecrets(raw: String): String {
         var text = raw.trim()
-        text = credentialAssignmentRegex.replace(text) { match -> "${match.groupValues[1]}[REDACTADO]" }
         text = authHeaderRegex.replace(text) { match -> "${match.groupValues[1]} [REDACTADO]" }
+        text = credentialAssignmentRegex.replace(text) { match -> "${match.groupValues[1]}[REDACTADO]" }
         text = privateKeyRegex.replace(text, "[CLAVE PRIVADA REDACTADA]")
         return text.take(320)
     }

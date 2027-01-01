@@ -83,13 +83,13 @@ class ToolContractTest {
         val shodanTools = setOf(
             "shodan_search", "shodan_host", "shodan_count", "shodan_dns", "shodan_api_info"
         )
-        val withKeyAndConsent = ToolSchemas.buildOpenRouterToolsSchema(allConsents(), false, shodanEnabled = true)
+        val withKeyAndConsent = ToolSchemas.buildOpenRouterToolsSchema(allConsents(), true, shodanEnabled = true)
         val names = (0 until withKeyAndConsent.length()).map {
             withKeyAndConsent.getJSONObject(it).getJSONObject("function").getString("name")
         }
         assertEquals(100, names.size)
         assertEquals(shodanTools, names.filter { it.startsWith("shodan_") }.toSet())
-        assertEquals(names, ToolSchemas.getActiveToolNames(allConsents(), false, shodanEnabled = true))
+        assertEquals(names, ToolSchemas.getActiveToolNames(allConsents(), true, shodanEnabled = true))
 
         val withKeyNoConsent = ToolSchemas.buildOpenRouterToolsSchema(emptySet(), false, shodanEnabled = true)
         assertEquals(57, withKeyNoConsent.length())
