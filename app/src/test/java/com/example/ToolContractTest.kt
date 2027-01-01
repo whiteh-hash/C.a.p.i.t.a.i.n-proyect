@@ -55,7 +55,7 @@ class ToolContractTest {
         assertEquals(57, offline.size)
         assertEquals(95, online.size)
         assertTrue(online.containsAll(offline))
-        assertEquals(online - offline.toSet(), setOf(
+        assertEquals((online - offline.toSet()).toSet(), setOf(
             "set_brightness", "set_dnd", "get_system_setting", "set_system_setting",
             "toggle_dark_mode", "set_animation_speed", "set_screen_timeout",
             "set_auto_rotate", "set_font_scale",
