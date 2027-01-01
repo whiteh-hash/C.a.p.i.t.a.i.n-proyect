@@ -76,7 +76,7 @@ class ToolContractTest {
             "type_text_smart", "press_nav_key",
             "grant_permission", "revoke_permission", "set_appops", "get_app_permissions"
         ))
-        assertEquals(100, ToolSchemas.allToolNames().size)
+        assertEquals(if (FeatureToggles.SHODAN_MODULE_ENABLED) 100 else 95, ToolSchemas.allToolNames().size)
     }
 
     @Test
