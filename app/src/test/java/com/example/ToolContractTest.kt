@@ -49,8 +49,8 @@ class ToolContractTest {
     @Test
     fun shizukuDisconnected_neverExposesPrivilegedTools() {
         val allGranted = allConsents()
-        val offline = schemaNames(allGranted, shizukuConnected = false)
-        val online = schemaNames(allGranted, shizukuConnected = true)
+        val offline = schemaNames(allGranted, shizuku = false)
+        val online = schemaNames(allGranted, shizuku = true)
 
         assertEquals(57, offline.size)
         assertEquals(95, online.size)

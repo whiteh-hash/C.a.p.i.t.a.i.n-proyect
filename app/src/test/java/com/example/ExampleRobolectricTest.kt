@@ -38,7 +38,10 @@ class ExampleRobolectricTest {
     val prompt = com.example.brain.PersonaContract.buildSystemPrompt(
       shizukuSnapshot = com.example.shizuku.ShizukuSnapshot(),
       consentedCategoryIds = emptySet(),
-      activeToolNames = com.example.tools.ToolSchemas.getActiveToolNames(emptySet(), false)
+      activeToolNames = com.example.tools.ToolSchemas.getActiveToolNames(emptySet(), false),
+      facts = emptyList(),
+      deviceModel = "Test Device",
+      androidSdk = 35
     )
     for (mode in com.example.tools.ToolContracts.globeCameraModes) {
       assertTrue("Prompt missing implemented globe camera mode $mode", prompt.contains(mode))
@@ -66,7 +69,10 @@ class ExampleRobolectricTest {
       val prompt = com.example.brain.PersonaContract.buildSystemPrompt(
         shizukuSnapshot = snapshot,
         consentedCategoryIds = allConsents,
-        activeToolNames = active
+        activeToolNames = active,
+        facts = emptyList(),
+        deviceModel = "Test Device",
+        androidSdk = 35
       )
       assertTrue(prompt.contains("- Herramientas disponibles ahora: ${active.joinToString(", ")}"))
     }
