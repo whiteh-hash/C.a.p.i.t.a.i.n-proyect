@@ -218,13 +218,13 @@ class GodsEyeDataEngine(
         if (!forceRefresh) {
             val memCached = cache[cacheKey]
             if (memCached != null && now - memCached.fetchedAtMs < ttl) {
-                return memCached.copy(status = memCached.status.copy(fromCache = true))
+                return memCached.copy(status = memCached.status.copy(fromCache = true, fetchedAtMs = memCached.fetchedAtMs))
             }
             diskCache.readIfFresh(cacheKey, ttl, now)?.let { jsonStr ->
                 val restored = runCatching { decodeCachedFeed(jsonStr, layer, now) }.getOrNull()
                 if (restored != null) {
                     cache[cacheKey] = restored
-                    return restored.copy(status = restored.status.copy(fromCache = true))
+                    return restored.copy(status = restored.status.copy(fromCache = true, fetchedAtMs = restored.fetchedAtMs))
                 }
             }
         }
@@ -236,7 +236,7 @@ class GodsEyeDataEngine(
                 GodsEyeLayer.FLIGHTS -> fetchFlights(region)
                 GodsEyeLayer.SATELLITES -> fetchCelestrakStations()
                 GodsEyeLayer.FIRES -> fetchNasaFirmsFires(region)
-                GodsEyeLayer.HAZARDS -> fetchNasaEonetHazards(region)
+                GodsEyeLayer.HAZARDS -> fetchHazardsWithStorms(region)
                 GodsEyeLayer.LAUNCHES -> fetchUpcomingLaunches()
                 GodsEyeLayer.SHODAN -> {
                     val provider = shodanEntitiesProvider
@@ -266,7 +266,8 @@ class GodsEyeDataEngine(
                     count = 0,
                     ok = false,
                     latencyMs = elapsed,
-                    note = note
+                    note = note,
+                    fetchedAtMs = now
                 )
             )
         }
@@ -280,7 +281,8 @@ class GodsEyeDataEngine(
                 ok = true,
                 latencyMs = elapsed,
                 fromCache = false,
-                note = feed.second
+                note = feed.second,
+                fetchedAtMs = now
             )
         )
         cache[cacheKey] = cached
@@ -586,6 +588,15 @@ class GodsEyeDataEngine(
         return finalList to label
     }
 
+    /** EONET es obligatorio; NHC se añade si responde y su fallo no tumba la capa. */
+    private fun fetchHazardsWithStorms(region: GeoRegion): Pair<List<GodsEyeEntity>, String> {
+        val (eonet, eonetNote) = fetchNasaEonetHazards(region)
+        return runCatching { parseNhcActiveStorms(httpGet(NHC_STORMS_URL)) }.fold(
+            onSuccess = { storms -> (eonet + storms) to "$eonetNote · NHC: ${storms.size} sistema(s) activo(s)" },
+            onFailure = { eonet to "$eonetNote · NHC no disponible" }
+        )
+    }
+
     private fun fetchNasaEonetHazards(region: GeoRegion): Pair<List<GodsEyeEntity>, String> {
         val url = "https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=30"
         val body = httpGet(url)
@@ -773,3 +784,5 @@ class GodsEyeDataEngine(
         return 2 * r * asin(sqrt(a.coerceIn(0.0, 1.0)))
     }
 }
+
+private const val NHC_STORMS_URL = "https://www.nhc.noaa.gov/CurrentStorms.json"

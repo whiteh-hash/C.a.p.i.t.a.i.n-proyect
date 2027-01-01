@@ -31,6 +31,7 @@ import com.example.brain.OpenRouterPoolSnapshot
 import com.example.brain.PersonaContract
 import com.example.brain.PersonalityEngine
 import com.example.brain.ResearchTelemetry
+import com.example.godseye.lastSuccessfulUpdate
 import com.example.godseye.GeoCatalog
 import com.example.godseye.GeoRegion
 import com.example.godseye.GodsEyeCameraPipeline
@@ -2769,7 +2770,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
                         entities = bundle.entities,
                         layerStatuses = bundle.statuses,
                         isLoading = false,
-                        lastUpdatedMs = System.currentTimeMillis()
+                        lastUpdatedMs = lastSuccessfulUpdate(bundle.statuses, System.currentTimeMillis(), st.lastUpdatedMs)
                     )
                 }
             }
@@ -2826,7 +2827,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
                 entities = bundle.entities,
                 layerStatuses = bundle.statuses,
                 isLoading = false,
-                lastUpdatedMs = System.currentTimeMillis(),
+                lastUpdatedMs = lastSuccessfulUpdate(bundle.statuses, System.currentTimeMillis(), initial.lastUpdatedMs),
                 statusBanner = "${bundle.entities.size} señales en vivo"
             )
             val latestReport = _uiState.value.activeReport ?: return@launch
@@ -2922,7 +2923,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
             entities = bundle.entities,
             layerStatuses = bundle.statuses,
             isLoading = false,
-            lastUpdatedMs = System.currentTimeMillis()
+            lastUpdatedMs = lastSuccessfulUpdate(bundle.statuses, System.currentTimeMillis(), seedState.lastUpdatedMs)
         )
         val extraPanels = mutableListOf<ReportPanel>()
         bundle.statuses.values.forEach { st ->
@@ -3226,7 +3227,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
                     entities = bundle.entities,
                     layerStatuses = bundle.statuses,
                     isLoading = false,
-                    lastUpdatedMs = System.currentTimeMillis()
+                    lastUpdatedMs = lastSuccessfulUpdate(bundle.statuses, System.currentTimeMillis(), st.lastUpdatedMs)
                 )
             }
         }

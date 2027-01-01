@@ -101,7 +101,9 @@ data class LayerStatus(
     val ok: Boolean = true,
     val latencyMs: Long = 0L,
     val fromCache: Boolean = false,
-    val note: String = ""
+    val note: String = "",
+    /** Momento en que se obtuvieron los datos (0 = desconocido). */
+    val fetchedAtMs: Long = 0L
 )
 
 @Immutable
