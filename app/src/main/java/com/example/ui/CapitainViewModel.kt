@@ -468,11 +468,14 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
             settings = _uiState.value.settings.copy(shodanQueryFilter = sanitized),
             statusMessage = "Filtro de servicios Shodan actualizado: $sanitized"
         )
-        if (sanitized.equals(SecureTokenStore.SHODAN_PUBLIC_CAMERAS_QUERY, ignoreCase = true) &&
-            tokenStore.hasShodanApiKey() &&
-            repository.isConsentAccepted(ConsentCategory.THREAT_INTEL.id)
-        ) {
-            ensureShodanGlobeLayer()
+        if (sanitized.equals(SecureTokenStore.SHODAN_PUBLIC_CAMERAS_QUERY, ignoreCase = true)) {
+            viewModelScope.launch {
+                if (tokenStore.hasShodanApiKey() &&
+                    repository.isConsentAccepted(ConsentCategory.THREAT_INTEL.id)
+                ) {
+                    ensureShodanGlobeLayer()
+                }
+            }
         }
     }
 
