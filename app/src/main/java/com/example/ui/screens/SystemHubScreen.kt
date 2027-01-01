@@ -52,6 +52,7 @@ import com.example.brain.OpenRouterClient
 import com.example.brain.OpenRouterPoolSnapshot
 import com.example.security.CapitainAccentTheme
 import com.example.security.SecureTokenStore
+import com.example.tools.FeatureToggles
 import com.example.system.DiagnosticCheckItem
 import com.example.system.UpdateCheckResult
 import com.example.ui.theme.AmberAttention
@@ -350,6 +351,7 @@ fun SystemHubScreen(
                                 }
                             }
 
+                            if (FeatureToggles.SHODAN_MODULE_ENABLED) {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -438,6 +440,7 @@ fun SystemHubScreen(
                                 ) {
                                     Text("Consultar cuota de Shodan")
                                 }
+                            }
                             }
 
                             LazyRow(

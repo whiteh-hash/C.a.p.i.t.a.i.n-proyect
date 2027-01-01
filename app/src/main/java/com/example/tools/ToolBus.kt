@@ -1190,6 +1190,11 @@ class ToolBus(
         summaryTitle: String,
         block: suspend () -> Result<String>
     ): ToolExecutionResult {
+        if (!FeatureToggles.SHODAN_MODULE_ENABLED) {
+            val reason = "Módulo Shodan desactivado en esta versión."
+            repository.appendAudit(actor, toolName, argsJson, modelUsed, "SHODAN", "UNAVAILABLE", reason)
+            return ToolExecutionResult.Denied(reason)
+        }
         val category = ConsentCategory.THREAT_INTEL
         if (!repository.isConsentAccepted(category.id)) {
             val reason = "Requiere aceptar el consentimiento explícito de \"${category.title}\" en Privilegios."

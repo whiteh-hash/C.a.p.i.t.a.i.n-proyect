@@ -2,6 +2,7 @@ package com.example
 
 import com.example.brain.PersonalityEngine
 import com.example.tools.ConsentCategory
+import com.example.tools.FeatureToggles
 import com.example.tools.ToolContracts
 import com.example.tools.ToolSchemas
 import org.json.JSONObject
@@ -83,12 +84,19 @@ class ToolContractTest {
         val shodanTools = setOf(
             "shodan_search", "shodan_host", "shodan_count", "shodan_dns", "shodan_api_info"
         )
+        // Shodan module is switched off (FeatureToggles.SHODAN_MODULE_ENABLED = false):
+        // no shodan_* tool may be advertised even with key + consent.
         val withKeyAndConsent = ToolSchemas.buildOpenRouterToolsSchema(allConsents(), true, shodanEnabled = true)
         val names = (0 until withKeyAndConsent.length()).map {
             withKeyAndConsent.getJSONObject(it).getJSONObject("function").getString("name")
         }
-        assertEquals(100, names.size)
-        assertEquals(shodanTools, names.filter { it.startsWith("shodan_") }.toSet())
+        if (FeatureToggles.SHODAN_MODULE_ENABLED) {
+            assertEquals(100, names.size)
+            assertEquals(shodanTools, names.filter { it.startsWith("shodan_") }.toSet())
+        } else {
+            assertEquals(95, names.size)
+            assertTrue(names.none { it.startsWith("shodan_") })
+        }
         assertEquals(names, ToolSchemas.getActiveToolNames(allConsents(), true, shodanEnabled = true))
 
         val withKeyNoConsent = ToolSchemas.buildOpenRouterToolsSchema(emptySet(), false, shodanEnabled = true)

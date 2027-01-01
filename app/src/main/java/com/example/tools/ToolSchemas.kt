@@ -570,7 +570,7 @@ object ToolSchemas {
                 required = emptyList()
             )
         )
-        if (shodanEnabled && ConsentCategory.THREAT_INTEL.id in consentedCategories) {
+        if (FeatureToggles.SHODAN_MODULE_ENABLED && shodanEnabled && ConsentCategory.THREAT_INTEL.id in consentedCategories) {
             array.put(
                 toolSchema(
                     name = "shodan_search",

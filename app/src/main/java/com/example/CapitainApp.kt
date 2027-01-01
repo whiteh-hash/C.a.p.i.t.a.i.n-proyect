@@ -24,6 +24,7 @@ import com.example.system.MediaControlEngine
 import com.example.system.WeatherEngine
 import com.example.tools.ConsentCategory
 import com.example.tools.DeviceToolHandlers
+import com.example.tools.FeatureToggles
 import com.example.tools.ToolBus
 import com.example.voice.VoiceEngine
 import kotlinx.coroutines.CoroutineScope
@@ -48,7 +49,13 @@ class CapitainApp : Application() {
     val shodanEngine: ShodanEngine by lazy { ShodanEngine { tokenStore.getShodanApiKey() } }
     val godsEyeEngine: GodsEyeDataEngine by lazy {
         GodsEyeDataEngine(File(cacheDir, "spatial_cache")) { region ->
-            if (!repository.isConsentAccepted(ConsentCategory.THREAT_INTEL.id)) {
+            if (!FeatureToggles.SHODAN_MODULE_ENABLED) {
+                emptyList<GodsEyeEntity>() to LayerStatus(
+                    layer = GodsEyeLayer.SHODAN,
+                    ok = false,
+                    note = "Módulo Shodan desactivado en esta versión."
+                )
+            } else if (!repository.isConsentAccepted(ConsentCategory.THREAT_INTEL.id)) {
                 emptyList<GodsEyeEntity>() to LayerStatus(
                     layer = GodsEyeLayer.SHODAN,
                     ok = false,
@@ -108,7 +115,7 @@ class CapitainApp : Application() {
             godsEyeEngine = godsEyeEngine,
             sensorsEngine = sensorsEngine,
             shodanEngine = shodanEngine,
-            shodanEnabledProvider = { tokenStore.hasShodanApiKey() }
+            shodanEnabledProvider = { FeatureToggles.SHODAN_MODULE_ENABLED && tokenStore.hasShodanApiKey() }
         )
     }
 
