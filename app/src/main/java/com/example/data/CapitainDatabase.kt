@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -14,13 +16,14 @@ import androidx.room.RoomDatabase
         AuditEntryEntity::class,
         TaskEntity::class,
         NoteEntity::class,
+        NoteFtsEntity::class,
         RoutineEntity::class,
         BookmarkEntity::class,
         NotificationLogEntity::class,
         MediaQueueEntity::class
     ],
-    version = 2,
-    exportSchema = false
+    version = 3,
+    exportSchema = true
 )
 abstract class CapitainDatabase : RoomDatabase() {
     abstract fun episodeDao(): EpisodeDao
@@ -39,13 +42,27 @@ abstract class CapitainDatabase : RoomDatabase() {
         @Volatile
         private var instance: CapitainDatabase? = null
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE VIRTUAL TABLE IF NOT EXISTS `notes_fts` USING FTS4(`title` TEXT NOT NULL, `content` TEXT NOT NULL, content=`notes`)"
+                )
+                db.execSQL(
+                    "INSERT INTO `notes_fts`(`notes_fts`) VALUES('rebuild')"
+                )
+            }
+        }
+
         fun getInstance(context: Context): CapitainDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     CapitainDatabase::class.java,
                     "capitain_local.db"
-                ).fallbackToDestructiveMigration(dropAllTables = true).build().also { instance = it }
+                )
+                    .addMigrations(MIGRATION_2_3)
+                    .build()
+                    .also { instance = it }
             }
         }
     }

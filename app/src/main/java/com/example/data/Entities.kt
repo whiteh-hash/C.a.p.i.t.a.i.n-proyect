@@ -1,6 +1,8 @@
 package com.example.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Fts4
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
@@ -85,6 +87,13 @@ data class NoteEntity(
     val content: String,
     val tag: String = "general",
     val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Fts4(contentEntity = NoteEntity::class)
+@Entity(tableName = "notes_fts")
+data class NoteFtsEntity(
+    @ColumnInfo(name = "title") val title: String,
+    @ColumnInfo(name = "content") val content: String
 )
 
 @Entity(tableName = "routines")

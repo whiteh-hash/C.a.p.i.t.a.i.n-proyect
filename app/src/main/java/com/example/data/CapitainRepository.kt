@@ -99,7 +99,19 @@ class CapitainRepository(private val database: CapitainDatabase) {
 
     suspend fun getAllNotes(): List<NoteEntity> = database.noteDao().getAll()
 
-    suspend fun searchNotes(query: String): List<NoteEntity> = database.noteDao().search(query.trim())
+    suspend fun searchNotes(query: String): List<NoteEntity> {
+        val clean = query.trim()
+        if (clean.isEmpty()) return database.noteDao().getAll()
+        val tokens = clean.split(Regex("\\s+"))
+            .map { it.replace(Regex("[^\\p{L}\\p{N}_]"), "") }
+            .filter { it.isNotBlank() }
+        if (tokens.isNotEmpty()) {
+            val ftsQuery = tokens.joinToString(" ") { "$it*" }
+            val ftsMatches = runCatching { database.noteDao().searchFts(ftsQuery) }.getOrNull()
+            if (!ftsMatches.isNullOrEmpty()) return ftsMatches
+        }
+        return database.noteDao().search(clean)
+    }
 
     suspend fun deleteNote(id: Long) = database.noteDao().deleteById(id)
 

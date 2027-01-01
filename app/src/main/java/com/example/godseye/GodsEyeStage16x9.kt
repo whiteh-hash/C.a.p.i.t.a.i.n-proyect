@@ -311,10 +311,42 @@ fun GodsEyeStage16x9(
             JSONObject()
                 .put("code", state.region.code)
                 .put("name", state.region.name)
-                .put("color", "#ffb84d")
+                .put("color", TacticalSequenceBuilder.EMERALD_TERRITORY_HEX)
                 .put("polygon", polyArr)
                 .toString()
         }
+    }
+
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val reducedMotion = remember(context) {
+        runCatching {
+            android.provider.Settings.Global.getFloat(
+                context.contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) == 0f
+        }.getOrDefault(false)
+    }
+
+    val tacticalPayload = remember(
+        state.region.code,
+        state.region.name,
+        state.region.lat,
+        state.region.lon,
+        state.region.bbox,
+        state.activeTargetLabel,
+        state.targetRevision,
+        state.zoomLevel,
+        state.cameraMode,
+        state.trackedEntityId,
+        state.selectedEntity,
+        state.entities,
+        state.activeLayers,
+        headline,
+        reducedMotion
+    ) {
+        val cfg = TacticalSequenceBuilder.build(state = state, headline = headline)
+        JSONObject(cfg.toJsonString()).put("reducedMotion", reducedMotion).toString()
     }
 
     val calloutPayload = remember(state.region.code, state.region.name, state.region.lat, state.region.lon, state.activeTargetLabel, headline) {
@@ -371,12 +403,22 @@ fun GodsEyeStage16x9(
         )
     }
 
-    // Sync pulsing marker pin + floating headline callout card anchored on the active country.
+    // Sync pulsing marker pin + floating headline callout card (fallback when tactical mode is disabled).
     LaunchedEffect(calloutPayload, globeReady, webViewRef) {
         val wv = webViewRef ?: return@LaunchedEffect
         if (!globeReady) return@LaunchedEffect
         wv.evaluateJavascript(
             "window.CapitainGlobe&&window.CapitainGlobe.setCallout($calloutPayload);",
+            null
+        )
+    }
+
+    // Sync universal zero-template tactical documentary animation across all regions, modes & entities.
+    LaunchedEffect(tacticalPayload, globeReady, webViewRef) {
+        val wv = webViewRef ?: return@LaunchedEffect
+        if (!globeReady) return@LaunchedEffect
+        wv.evaluateJavascript(
+            "window.CapitainGlobe&&window.CapitainGlobe.setTacticalSequence($tacticalPayload);",
             null
         )
     }

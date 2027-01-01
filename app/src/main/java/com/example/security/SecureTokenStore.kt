@@ -2,6 +2,7 @@ package com.example.security
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
@@ -32,29 +33,11 @@ class SecureTokenStore(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun saveToken(rawToken: String) {
-        val trimmed = rawToken.trim()
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
-        val encrypted = cipher.doFinal(trimmed.toByteArray(Charsets.UTF_8))
-        val iv = cipher.iv
-        prefs.edit()
-            .putString(KEY_TOKEN_DATA, Base64.encodeToString(encrypted, Base64.NO_WRAP))
-            .putString(KEY_TOKEN_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
-            .putLong(KEY_UPDATED_AT, System.currentTimeMillis())
-            .apply()
+        encryptAndStore(KEY_TOKEN_DATA, KEY_TOKEN_IV, rawToken.trim())
+        prefs.edit().putLong(KEY_UPDATED_AT, System.currentTimeMillis()).apply()
     }
 
-    fun getToken(): String? {
-        val dataB64 = prefs.getString(KEY_TOKEN_DATA, null) ?: return null
-        val ivB64 = prefs.getString(KEY_TOKEN_IV, null) ?: return null
-        return runCatching {
-            val encrypted = Base64.decode(dataB64, Base64.NO_WRAP)
-            val iv = Base64.decode(ivB64, Base64.NO_WRAP)
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), GCMParameterSpec(TAG_BITS, iv))
-            String(cipher.doFinal(encrypted), Charsets.UTF_8).takeIf { it.isNotBlank() }
-        }.getOrNull()
-    }
+    fun getToken(): String? = decryptFromStore(KEY_TOKEN_DATA, KEY_TOKEN_IV)
 
     fun hasToken(): Boolean = prefs.contains(KEY_TOKEN_DATA) && prefs.contains(KEY_TOKEN_IV)
 
@@ -200,35 +183,10 @@ class SecureTokenStore(context: Context) {
     }
 
     fun saveKokoroApiKey(rawKey: String) {
-        val trimmed = rawKey.trim()
-        if (trimmed.isEmpty()) {
-            prefs.edit()
-                .remove(KEY_KOKORO_KEY_DATA)
-                .remove(KEY_KOKORO_KEY_IV)
-                .apply()
-            return
-        }
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
-        val encrypted = cipher.doFinal(trimmed.toByteArray(Charsets.UTF_8))
-        val iv = cipher.iv
-        prefs.edit()
-            .putString(KEY_KOKORO_KEY_DATA, Base64.encodeToString(encrypted, Base64.NO_WRAP))
-            .putString(KEY_KOKORO_KEY_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
-            .apply()
+        encryptAndStore(KEY_KOKORO_KEY_DATA, KEY_KOKORO_KEY_IV, rawKey.trim())
     }
 
-    fun getKokoroApiKey(): String {
-        val dataB64 = prefs.getString(KEY_KOKORO_KEY_DATA, null) ?: return ""
-        val ivB64 = prefs.getString(KEY_KOKORO_KEY_IV, null) ?: return ""
-        return runCatching {
-            val encrypted = Base64.decode(dataB64, Base64.NO_WRAP)
-            val iv = Base64.decode(ivB64, Base64.NO_WRAP)
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), GCMParameterSpec(TAG_BITS, iv))
-            String(cipher.doFinal(encrypted), Charsets.UTF_8).trim()
-        }.getOrDefault("")
-    }
+    fun getKokoroApiKey(): String = decryptFromStore(KEY_KOKORO_KEY_DATA, KEY_KOKORO_KEY_IV).orEmpty()
 
     fun hasKokoroApiKey(): Boolean = prefs.contains(KEY_KOKORO_KEY_DATA) && prefs.contains(KEY_KOKORO_KEY_IV)
 
@@ -240,35 +198,10 @@ class SecureTokenStore(context: Context) {
     }
 
     fun saveCesiumIonToken(rawToken: String) {
-        val trimmed = rawToken.trim()
-        if (trimmed.isEmpty()) {
-            prefs.edit()
-                .remove(KEY_CESIUM_TOKEN_DATA)
-                .remove(KEY_CESIUM_TOKEN_IV)
-                .apply()
-            return
-        }
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
-        val encrypted = cipher.doFinal(trimmed.toByteArray(Charsets.UTF_8))
-        val iv = cipher.iv
-        prefs.edit()
-            .putString(KEY_CESIUM_TOKEN_DATA, Base64.encodeToString(encrypted, Base64.NO_WRAP))
-            .putString(KEY_CESIUM_TOKEN_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
-            .apply()
+        encryptAndStore(KEY_CESIUM_TOKEN_DATA, KEY_CESIUM_TOKEN_IV, rawToken.trim())
     }
 
-    fun getCesiumIonToken(): String {
-        val dataB64 = prefs.getString(KEY_CESIUM_TOKEN_DATA, null) ?: return ""
-        val ivB64 = prefs.getString(KEY_CESIUM_TOKEN_IV, null) ?: return ""
-        return runCatching {
-            val encrypted = Base64.decode(dataB64, Base64.NO_WRAP)
-            val iv = Base64.decode(ivB64, Base64.NO_WRAP)
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), GCMParameterSpec(TAG_BITS, iv))
-            String(cipher.doFinal(encrypted), Charsets.UTF_8).trim()
-        }.getOrDefault("")
-    }
+    fun getCesiumIonToken(): String = decryptFromStore(KEY_CESIUM_TOKEN_DATA, KEY_CESIUM_TOKEN_IV).orEmpty()
 
     fun hasCesiumIonToken(): Boolean =
         prefs.contains(KEY_CESIUM_TOKEN_DATA) && prefs.contains(KEY_CESIUM_TOKEN_IV)
@@ -339,6 +272,56 @@ class SecureTokenStore(context: Context) {
         val spec = PBEKeySpec(passphrase.toCharArray(), salt, 65_536, 256)
         val encoded = factory.generateSecret(spec).encoded
         return SecretKeySpec(encoded, KeyProperties.KEY_ALGORITHM_AES)
+    }
+
+    private fun encryptAndStore(dataKey: String, ivKey: String, value: String) {
+        if (value.isEmpty()) {
+            prefs.edit().remove(dataKey).remove(ivKey).apply()
+            return
+        }
+        val cipher = try {
+            Cipher.getInstance(TRANSFORMATION).apply {
+                init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+            }
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            recreateSecretKey()
+            Cipher.getInstance(TRANSFORMATION).apply {
+                init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+            }
+        }
+        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        val iv = cipher.iv
+        prefs.edit()
+            .putString(dataKey, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+            .putString(ivKey, Base64.encodeToString(iv, Base64.NO_WRAP))
+            .apply()
+    }
+
+    private fun decryptFromStore(dataKey: String, ivKey: String): String? {
+        val dataB64 = prefs.getString(dataKey, null) ?: return null
+        val ivB64 = prefs.getString(ivKey, null) ?: return null
+        return try {
+            val encrypted = Base64.decode(dataB64, Base64.NO_WRAP)
+            val iv = Base64.decode(ivB64, Base64.NO_WRAP)
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), GCMParameterSpec(TAG_BITS, iv))
+            String(cipher.doFinal(encrypted), Charsets.UTF_8).trim().takeIf { it.isNotBlank() }
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            recreateSecretKey()
+            prefs.edit().remove(dataKey).remove(ivKey).apply()
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun recreateSecretKey() {
+        runCatching {
+            val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+            if (keyStore.containsAlias(KEY_ALIAS)) {
+                keyStore.deleteEntry(KEY_ALIAS)
+            }
+        }
     }
 
     private fun getOrCreateSecretKey(): SecretKey {

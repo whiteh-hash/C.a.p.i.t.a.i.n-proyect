@@ -25,6 +25,7 @@ import androidx.core.app.NotificationCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.system.CapitainTileService
+import com.example.system.CapitainWidgetProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -84,6 +85,7 @@ class CapitainBubbleService : Service() {
     private fun stopBubbleService() {
         removeBubble()
         _isRunning.value = false
+        CapitainWidgetProvider.refreshAll(this)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -126,6 +128,7 @@ class CapitainBubbleService : Service() {
             bubbleView = bubble
             layoutParams = params
             _isRunning.value = true
+            CapitainWidgetProvider.refreshAll(this)
         } else {
             stopBubbleService()
         }

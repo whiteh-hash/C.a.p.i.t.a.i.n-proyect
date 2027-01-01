@@ -131,6 +131,16 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE title LIKE '%' || :q || '%' OR content LIKE '%' || :q || '%' ORDER BY updatedAt DESC")
     suspend fun search(q: String): List<NoteEntity>
 
+    @Query(
+        """
+        SELECT notes.* FROM notes
+        JOIN notes_fts ON notes.id = notes_fts.rowid
+        WHERE notes_fts MATCH :matchQuery
+        ORDER BY notes.updatedAt DESC
+        """
+    )
+    suspend fun searchFts(matchQuery: String): List<NoteEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(note: NoteEntity): Long
 

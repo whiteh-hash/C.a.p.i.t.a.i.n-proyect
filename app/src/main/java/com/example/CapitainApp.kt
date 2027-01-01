@@ -1,15 +1,19 @@
 package com.example
 
 import android.app.Application
+import com.example.brain.NetworkStatus
 import com.example.brain.OpenRouterClient
 import com.example.data.ActionUndoManager
 import com.example.data.CapitainDatabase
 import com.example.data.CapitainRepository
 import com.example.godseye.GodsEyeDataEngine
 import com.example.scraper.WebScraperEngine
+import com.example.security.AppPreferencesDataStore
 import com.example.security.SecureTokenStore
 import com.example.shizuku.ShizukuGateway
 import com.example.shell.WorkspaceShellEngine
+import com.example.system.CapitainMaintenanceWorker
+import com.example.system.CrashLogRecorder
 import com.example.system.DeviceSensorsEngine
 import com.example.system.EnvironmentReportEngine
 import com.example.system.MediaControlEngine
@@ -20,60 +24,28 @@ import com.example.voice.VoiceEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 
 class CapitainApp : Application() {
-    lateinit var tokenStore: SecureTokenStore
-        private set
-    lateinit var database: CapitainDatabase
-        private set
-    lateinit var repository: CapitainRepository
-        private set
-    lateinit var undoManager: ActionUndoManager
-        private set
-    lateinit var shizukuGateway: ShizukuGateway
-        private set
-    lateinit var shellEngine: WorkspaceShellEngine
-        private set
-    lateinit var scraperEngine: WebScraperEngine
-        private set
-    lateinit var openRouterClient: OpenRouterClient
-        private set
-    lateinit var godsEyeEngine: GodsEyeDataEngine
-        private set
-    lateinit var sensorsEngine: DeviceSensorsEngine
-        private set
-    lateinit var weatherEngine: WeatherEngine
-        private set
-    lateinit var mediaEngine: MediaControlEngine
-        private set
-    lateinit var deviceToolHandlers: DeviceToolHandlers
-        private set
-    lateinit var environmentEngine: EnvironmentReportEngine
-        private set
-    lateinit var toolBus: ToolBus
-        private set
-    lateinit var voiceEngine: VoiceEngine
-        private set
-
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    override fun onCreate() {
-        super.onCreate()
-        tokenStore = SecureTokenStore(this)
-        database = CapitainDatabase.getInstance(this)
-        repository = CapitainRepository(database)
-        undoManager = ActionUndoManager()
-        shizukuGateway = ShizukuGateway(this)
-        shellEngine = WorkspaceShellEngine(this, shizukuGateway)
-        scraperEngine = WebScraperEngine(this, repository)
-        openRouterClient = OpenRouterClient()
-        godsEyeEngine = GodsEyeDataEngine(File(cacheDir, "spatial_cache"))
-        sensorsEngine = DeviceSensorsEngine(this)
-        weatherEngine = WeatherEngine(this)
-        mediaEngine = MediaControlEngine(this)
-        deviceToolHandlers = DeviceToolHandlers(
+    val tokenStore: SecureTokenStore by lazy { SecureTokenStore(this) }
+    val preferencesDataStore: AppPreferencesDataStore by lazy { AppPreferencesDataStore(this) }
+    val database: CapitainDatabase by lazy { CapitainDatabase.getInstance(this) }
+    val repository: CapitainRepository by lazy { CapitainRepository(database) }
+    val undoManager: ActionUndoManager by lazy { ActionUndoManager() }
+    val shizukuGateway: ShizukuGateway by lazy { ShizukuGateway(this) }
+    val shellEngine: WorkspaceShellEngine by lazy { WorkspaceShellEngine(this, shizukuGateway) }
+    val scraperEngine: WebScraperEngine by lazy { WebScraperEngine(this, repository) }
+    val openRouterClient: OpenRouterClient by lazy { OpenRouterClient() }
+    val godsEyeEngine: GodsEyeDataEngine by lazy { GodsEyeDataEngine(File(cacheDir, "spatial_cache")) }
+    val sensorsEngine: DeviceSensorsEngine by lazy { DeviceSensorsEngine(this) }
+    val weatherEngine: WeatherEngine by lazy { WeatherEngine(this) }
+    val mediaEngine: MediaControlEngine by lazy { MediaControlEngine(this) }
+    val deviceToolHandlers: DeviceToolHandlers by lazy {
+        DeviceToolHandlers(
             context = this,
             repository = repository,
             sensors = sensorsEngine,
@@ -81,22 +53,27 @@ class CapitainApp : Application() {
             media = mediaEngine,
             tokenStore = tokenStore
         )
-        voiceEngine = VoiceEngine(this)
-        voiceEngine.applyPreferences(
-            voiceName = tokenStore.getSelectedVoiceName(),
-            rate = tokenStore.getSpeechRate(),
-            pitch = tokenStore.getSpeechPitch(),
-            preferOfflineStt = tokenStore.isPreferOfflineStt(),
-            kokoro = com.example.voice.KokoroConfig(
-                enabled = tokenStore.isKokoroEnabled(),
-                endpointBaseUrl = tokenStore.getKokoroEndpoint(),
-                modelId = tokenStore.getKokoroModel(),
-                voiceId = tokenStore.getKokoroVoiceId(),
-                apiKey = tokenStore.getKokoroApiKey()
+    }
+    val environmentEngine: EnvironmentReportEngine by lazy { EnvironmentReportEngine(this, shellEngine) }
+    val voiceEngine: VoiceEngine by lazy {
+        VoiceEngine(this).also { engine ->
+            engine.applyPreferences(
+                voiceName = tokenStore.getSelectedVoiceName(),
+                rate = tokenStore.getSpeechRate(),
+                pitch = tokenStore.getSpeechPitch(),
+                preferOfflineStt = tokenStore.isPreferOfflineStt(),
+                kokoro = com.example.voice.KokoroConfig(
+                    enabled = tokenStore.isKokoroEnabled(),
+                    endpointBaseUrl = tokenStore.getKokoroEndpoint(),
+                    modelId = tokenStore.getKokoroModel(),
+                    voiceId = tokenStore.getKokoroVoiceId(),
+                    apiKey = tokenStore.getKokoroApiKey()
+                )
             )
-        )
-        environmentEngine = EnvironmentReportEngine(this, shellEngine)
-        toolBus = ToolBus(
+        }
+    }
+    val toolBus: ToolBus by lazy {
+        ToolBus(
             context = this,
             shizuku = shizukuGateway,
             shell = shellEngine,
@@ -110,8 +87,30 @@ class CapitainApp : Application() {
             godsEyeEngine = godsEyeEngine,
             sensorsEngine = sensorsEngine
         )
+    }
+
+    private val _isInternetConnected = MutableStateFlow(false)
+    val isInternetConnected: StateFlow<Boolean> = _isInternetConnected.asStateFlow()
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun onCreate() {
+        super.onCreate()
+        CrashLogRecorder.install(this)
+        CapitainMaintenanceWorker.schedule(this)
         appScope.launch {
             repository.seedDefaultRoutinesIfEmpty()
+            preferencesDataStore.syncFromSnapshot(
+                accentTheme = tokenStore.getAccentTheme(),
+                reducedMotion = tokenStore.isReducedMotion(),
+                speechRate = tokenStore.getSpeechRate(),
+                highContrast = tokenStore.isHighContrast()
+            )
+        }
+        appScope.launch {
+            NetworkStatus.observeInternetAvailability(this@CapitainApp).collect { connected ->
+                _isInternetConnected.value = connected
+            }
         }
     }
 }

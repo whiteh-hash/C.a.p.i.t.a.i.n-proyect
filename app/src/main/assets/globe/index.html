@@ -107,7 +107,34 @@
     body.style-flir #cesiumContainer, body.style-flir #fallbackCanvas { filter: invert(0.86) hue-rotate(180deg) saturate(2.05) contrast(1.2); }
     body.style-crt #cesiumContainer, body.style-crt #fallbackCanvas { filter: contrast(1.06) saturate(1.1); }
 
-    /* Pulsing country marker pin + floating headline callout card */
+    /* Documentary tactical grid & moody radial vignette */
+    #tacticalGridOverlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 3;
+      opacity: 0;
+      transition: opacity 550ms ease;
+      background-image:
+        radial-gradient(ellipse at 50% 50%, rgba(12, 16, 18, 0.0) 32%, rgba(4, 6, 8, 0.56) 80%, rgba(2, 3, 5, 0.84) 100%),
+        linear-gradient(rgba(226, 232, 240, 0.068) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(226, 232, 240, 0.068) 1px, transparent 1px);
+      background-size: 100% 100%, 10px 10px, 10px 10px;
+    }
+    #tacticalGridOverlay.visible {
+      opacity: 1;
+    }
+    #tacticalAnimCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 5;
+      display: block;
+    }
+
+    /* Pulsing country marker pin + floating headline callout card (legacy fallback) */
     #calloutOverlay {
       position: fixed;
       inset: 0;
@@ -227,6 +254,8 @@
 <body class="style-normal">
   <div id="cesiumContainer"></div>
   <canvas id="fallbackCanvas"></canvas>
+  <div id="tacticalGridOverlay" aria-hidden="true"></div>
+  <canvas id="tacticalAnimCanvas" aria-hidden="true"></canvas>
   <div id="calloutOverlay" aria-hidden="true">
     <div id="calloutLeader"></div>
     <div id="calloutPin">
@@ -323,6 +352,7 @@
       var highlightEntity = null;
       var highlightOutlineEntity = null;
       var highlightGlowEntities = [];
+      var neighborBorderEntities = [];
       var issAssemblyEntities = [];
       var orbitTrackEntities = [];
       var userLocEntity = null;
@@ -367,8 +397,37 @@
       var calloutCardEl = document.getElementById('calloutCard');
       var calloutCountryEl = document.getElementById('calloutCountryLabel');
       var calloutHeadlineEl = document.getElementById('calloutHeadlineText');
+      var tacticalGridEl = document.getElementById('tacticalGridOverlay');
+      var tacticalCanvas = document.getElementById('tacticalAnimCanvas');
+      var tacticalCtx = tacticalCanvas ? tacticalCanvas.getContext('2d') : null;
       var lastCalloutPos = { x: -9999, y: -9999, visible: false };
       var ORBIT_SPEED_RAD_PER_SEC = 0.068;
+
+      var tactical = {
+        enabled: true,
+        sequenceKey: '',
+        mode: 'COUNTRY_ORBIT',
+        focusLat: 20.0,
+        focusLon: -15.0,
+        regionCode: 'WORLD',
+        regionName: '',
+        badgeText: '',
+        innerLabel: '',
+        outerLabel: '',
+        zoomLevel: 'CONTEXT',
+        showEncirclement: true,
+        showFocalBadge: true,
+        accentFillHex: '#147D5D',
+        accentBorderHex: '#F1F5F9',
+        hotspotHex: '#DF4926',
+        hotspots: [],
+        autoLobes: [],
+        neighbors: [],
+        startMs: performance.now ? performance.now() : Date.now(),
+        rafId: null,
+        reducedMotion: false
+      };
+      var TACTICAL_ANIM_COMPLETE_SEC = 4.65;
 
       var DIAG_LABELS = [
         '0/7 Base (WebGL1 · sin OIT · sin atm. suelo)',
@@ -423,11 +482,42 @@
         return Math.max(MIN_ALT_METERS, Math.min(MAX_ALT_METERS, safeNum(m, 2500000)));
       }
 
+      function applyImageryDocumentaryGrade() {
+        var isDocNormal = state.style === 'normal';
+        var layers = [localBaseLayer, esriLayer, ionImageryLayer];
+        for (var i = 0; i < layers.length; i++) {
+          var lyr = layers[i];
+          if (!lyr) continue;
+          try {
+            if (isDocNormal) {
+              lyr.saturation = 0.08;
+              lyr.contrast = 1.18;
+              lyr.brightness = 0.72;
+            } else {
+              lyr.saturation = 1.0;
+              lyr.contrast = 1.0;
+              lyr.brightness = 1.0;
+            }
+          } catch (e) {}
+        }
+        if (bordersOverlayLayer) {
+          try {
+            bordersOverlayLayer.alpha = isDocNormal ? 0.42 : 0.78;
+          } catch (e) {}
+        }
+        if (tacticalGridEl) {
+          var showGrid = tactical.enabled && (state.style === 'normal' || state.style === 'noir' || state.style === 'crt');
+          if (showGrid) tacticalGridEl.classList.add('visible');
+          else tacticalGridEl.classList.remove('visible');
+        }
+      }
+
       function applyStyle(styleName) {
         var safe = ['normal', 'nvg', 'flir', 'crt', 'noir'].indexOf(styleName) >= 0 ? styleName : 'normal';
         state.style = safe;
         document.body.className = 'style-' + safe;
         shaderEl.className = 'shader-overlay shader-' + safe;
+        applyImageryDocumentaryGrade();
       }
 
       function emitImageryStatus(label, reason, detail) {
@@ -567,6 +657,7 @@
               if (esriLayer) esriLayer.show = false;
               keepBordersOnTop();
               state.imageryActive = true;
+              applyImageryDocumentaryGrade();
               applyDiagState(diagStep);
               requestRenderNow();
               emitImageryStatus(state.terrainActive ? 'Ion 3D' : 'Ion Sat', 'ion_imagery', '');
@@ -696,7 +787,7 @@
           canvas.height = h;
           var ctx = canvas.getContext('2d');
           ctx.clearRect(0, 0, w, h);
-          ctx.strokeStyle = 'rgba(135, 224, 255, 0.56)';
+          ctx.strokeStyle = 'rgba(226, 236, 245, 0.56)';
           ctx.lineWidth = 1.05;
           ctx.lineJoin = 'round';
 
@@ -747,7 +838,7 @@
             credit: new Cesium.Credit('Natural Earth 1:50m')
           });
           bordersOverlayLayer = viewer.imageryLayers.addImageryProvider(borderProvider);
-          bordersOverlayLayer.alpha = 0.85;
+          bordersOverlayLayer.alpha = state.style === 'normal' ? 0.42 : 0.78;
           bordersOverlayLayer.show = diagStep < 3;
           keepBordersOnTop();
           requestRenderNow();
@@ -789,6 +880,140 @@
         return null;
       }
 
+      function getPrimaryOuterRing(feature) {
+        var geom = feature && feature.geometry;
+        if (!geom || !geom.coordinates) return null;
+        if (geom.type === 'Polygon') {
+          return Array.isArray(geom.coordinates[0]) ? geom.coordinates[0] : null;
+        }
+        if (geom.type === 'MultiPolygon') {
+          var best = null;
+          var bestLen = 0;
+          for (var i = 0; i < geom.coordinates.length; i++) {
+            var poly = geom.coordinates[i];
+            if (Array.isArray(poly) && Array.isArray(poly[0]) && poly[0].length > bestLen) {
+              best = poly[0];
+              bestLen = poly[0].length;
+            }
+          }
+          return best;
+        }
+        return null;
+      }
+
+      function computeRingMeta(ring) {
+        if (!Array.isArray(ring) || ring.length < 3) return null;
+        var minLon = 180, maxLon = -180, minLat = 90, maxLat = -90;
+        var sumLon = 0, sumLat = 0, count = 0;
+        for (var i = 0; i < ring.length; i++) {
+          var lon = safeNum(ring[i][0], NaN);
+          var lat = safeNum(ring[i][1], NaN);
+          if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+          if (lon < minLon) minLon = lon;
+          if (lon > maxLon) maxLon = lon;
+          if (lat < minLat) minLat = lat;
+          if (lat > maxLat) maxLat = lat;
+          sumLon += lon;
+          sumLat += lat;
+          count++;
+        }
+        if (count < 3) return null;
+        return {
+          minLon: minLon,
+          maxLon: maxLon,
+          minLat: minLat,
+          maxLat: maxLat,
+          lat: sumLat / count,
+          lon: sumLon / count,
+          spanLon: Math.max(0.5, maxLon - minLon),
+          spanLat: Math.max(0.5, maxLat - minLat)
+        };
+      }
+
+      function pointInRing(lon, lat, ring) {
+        var inside = false;
+        for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+          var xi = safeNum(ring[i][0], 0), yi = safeNum(ring[i][1], 0);
+          var xj = safeNum(ring[j][0], 0), yj = safeNum(ring[j][1], 0);
+          var intersect = ((yi > lat) !== (yj > lat)) && (lon < (xj - xi) * (lat - yi) / ((yj - yi) || 1e-9) + xi);
+          if (intersect) inside = !inside;
+        }
+        return inside;
+      }
+
+      function hashSeed(a, b) {
+        var s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453123;
+        return s - Math.floor(s);
+      }
+
+      function buildAutoHotspotLobes(feature, fallbackLat, fallbackLon) {
+        var lobes = [];
+        var ring = feature ? getPrimaryOuterRing(feature) : null;
+        var meta = ring ? computeRingMeta(ring) : null;
+        if (ring && meta) {
+          var maxSpan = Math.max(meta.spanLon, meta.spanLat);
+          var offsets = [
+            [0.0, 0.0, 1.0],
+            [0.24, 0.16, 0.85],
+            [-0.22, 0.18, 0.8],
+            [-0.18, -0.22, 0.78],
+            [0.22, -0.18, 0.74]
+          ];
+          for (var i = 0; i < offsets.length && lobes.length < 4; i++) {
+            var ox = offsets[i][0] * meta.spanLon;
+            var oy = offsets[i][1] * meta.spanLat;
+            var candLon = meta.lon + ox;
+            var candLat = meta.lat + oy;
+            if (i === 0 || pointInRing(candLon, candLat, ring)) {
+              lobes.push({
+                lat: candLat,
+                lon: candLon,
+                weight: offsets[i][2],
+                radiusFactor: maxSpan > 16 ? 0.96 : 1.05
+              });
+            }
+          }
+        }
+        if (lobes.length === 0) {
+          var fLat = safeNum(fallbackLat, state.lat);
+          var fLon = safeNum(fallbackLon, state.lon);
+          lobes.push({ lat: fLat, lon: fLon, weight: 0.95, radiusFactor: 1.0 });
+        }
+        tactical.autoLobes = lobes;
+      }
+
+      function collectNeighborFeatures(activeFeature) {
+        if (!countriesGeoJson || !Array.isArray(countriesGeoJson.features) || !activeFeature) return [];
+        var aRing = getPrimaryOuterRing(activeFeature);
+        var aMeta = aRing ? computeRingMeta(aRing) : null;
+        if (!aMeta) return [];
+        var aName = normalizeGeoName((activeFeature.properties && (activeFeature.properties.NAME_ES || activeFeature.properties.NAME)) || '');
+        var aCode = String((activeFeature.properties && activeFeature.properties.ISO_A3) || '').toUpperCase();
+        var cosLat = Math.max(0.25, Math.cos(aMeta.lat * Math.PI / 180));
+        var maxDist = Math.max(12, Math.min(46, Math.hypot(aMeta.spanLon * cosLat, aMeta.spanLat) * 2.1));
+        var scored = [];
+        for (var i = 0; i < countriesGeoJson.features.length; i++) {
+          var f = countriesGeoJson.features[i];
+          if (f === activeFeature) continue;
+          var p = f.properties || {};
+          var code = String(p.ISO_A3 || p.ADM0_A3 || '').toUpperCase();
+          var nm = String(p.NAME_ES || p.NAME || p.ADMIN || '').trim();
+          if (!nm || (code && code === aCode) || normalizeGeoName(nm) === aName) continue;
+          var r = getPrimaryOuterRing(f);
+          var m = r ? computeRingMeta(r) : null;
+          if (!m) continue;
+          var dLon = m.lon - aMeta.lon;
+          if (dLon > 180) dLon -= 360;
+          if (dLon < -180) dLon += 360;
+          var dist = Math.hypot(dLon * cosLat, m.lat - aMeta.lat);
+          if (dist <= maxDist) {
+            scored.push({ feature: f, name: nm, lat: m.lat, lon: m.lon, dist: dist });
+          }
+        }
+        scored.sort(function (a, b) { return a.dist - b.dist; });
+        return scored.slice(0, 12);
+      }
+
       function clearHighlightOnCesium() {
         if (!viewer) return;
         if (highlightDataSource) {
@@ -811,6 +1036,43 @@
           }
           highlightGlowEntities = [];
         }
+        if (neighborBorderEntities.length > 0) {
+          for (var j = 0; j < neighborBorderEntities.length; j++) {
+            try { viewer.entities.remove(neighborBorderEntities[j]); } catch (e) {}
+          }
+          neighborBorderEntities = [];
+        }
+      }
+
+      function renderNeighborBordersOnCesium(neighbors) {
+        if (!viewer || !Array.isArray(neighbors)) return;
+        var whiteStroke = Cesium.Color.fromCssColorString('#f1f5f9').withAlpha(0.76);
+        for (var i = 0; i < neighbors.length; i++) {
+          var ring = getPrimaryOuterRing(neighbors[i].feature);
+          if (!ring || ring.length < 4) continue;
+          var flat = [];
+          var step = ring.length > 260 ? Math.ceil(ring.length / 260) : 1;
+          for (var k = 0; k < ring.length; k += step) {
+            var lon = safeNum(ring[k][0], NaN);
+            var lat = safeNum(ring[k][1], NaN);
+            if (Number.isFinite(lon) && Number.isFinite(lat)) flat.push(lon, lat);
+          }
+          if (flat.length < 6) continue;
+          if (Math.abs(flat[0] - flat[flat.length - 2]) > 0.0001 || Math.abs(flat[1] - flat[flat.length - 1]) > 0.0001) {
+            flat.push(flat[0], flat[1]);
+          }
+          try {
+            var ent = viewer.entities.add({
+              polyline: {
+                positions: Cesium.Cartesian3.fromDegreesArray(flat),
+                width: 1.35,
+                clampToGround: true,
+                material: whiteStroke
+              }
+            });
+            neighborBorderEntities.push(ent);
+          } catch (e) {}
+        }
       }
 
       function addGlowingRing(flatLonLat, coreColor, haloColor) {
@@ -819,10 +1081,10 @@
         var halo = viewer.entities.add({
           polyline: {
             positions: positions,
-            width: 9.5,
+            width: 7.2,
             clampToGround: true,
             material: new Cesium.PolylineGlowMaterialProperty({
-              glowPower: 0.34,
+              glowPower: 0.28,
               taperPower: 1.0,
               color: haloColor
             })
@@ -831,13 +1093,9 @@
         var core = viewer.entities.add({
           polyline: {
             positions: positions,
-            width: 2.9,
+            width: 2.3,
             clampToGround: true,
-            material: new Cesium.PolylineGlowMaterialProperty({
-              glowPower: 0.14,
-              taperPower: 1.0,
-              color: coreColor
-            })
+            material: coreColor
           }
         });
         highlightGlowEntities.push(halo, core);
@@ -846,9 +1104,9 @@
       function renderGeoJsonHighlightWithGlow(feature, accent) {
         var geom = feature && feature.geometry;
         if (!geom || !geom.coordinates) return false;
-        var fillCol = accent.withAlpha(0.22);
-        var haloCol = Cesium.Color.fromCssColorString('#ff9d1a').withAlpha(0.62);
-        var coreCol = Cesium.Color.fromCssColorString('#ffe5a3').withAlpha(0.99);
+        var fillCol = accent.withAlpha(0.46);
+        var haloCol = Cesium.Color.fromCssColorString('#2dd4a0').withAlpha(0.48);
+        var coreCol = Cesium.Color.fromCssColorString('#f1f5f9').withAlpha(0.98);
         var polys = geom.type === 'Polygon' ? [geom.coordinates] : (geom.type === 'MultiPolygon' ? geom.coordinates : []);
         if (polys.length === 0) return false;
 
@@ -865,7 +1123,6 @@
             outerFlat.push(lon, lat);
           }
           if (outerFlat.length < 6) continue;
-          // Ensure closed ring so the glowing perimeter has zero gap.
           var flen = outerFlat.length;
           if (Math.abs(outerFlat[0] - outerFlat[flen - 2]) > 0.0001 || Math.abs(outerFlat[1] - outerFlat[flen - 1]) > 0.0001) {
             outerFlat.push(outerFlat[0], outerFlat[1]);
@@ -886,7 +1143,7 @@
             }
           }
           var fillEnt = viewer.entities.add({
-            name: String((feature.properties && (feature.properties.NAME_ES || feature.properties.NAME)) || 'País destacado'),
+            name: String((feature.properties && (feature.properties.NAME_ES || feature.properties.NAME)) || 'Región destacada'),
             polygon: {
               hierarchy: new Cesium.PolygonHierarchy(Cesium.Cartesian3.fromDegreesArray(outerFlat), holes),
               material: fillCol,
@@ -898,13 +1155,21 @@
           addGlowingRing(outerFlat, coreCol, haloCol);
           addedAny = true;
         }
+        if (addedAny) {
+          var neighbors = collectNeighborFeatures(feature);
+          tactical.neighbors = neighbors.slice(0, 8).map(function (n) {
+            return { name: n.name, lat: n.lat, lon: n.lon };
+          });
+          renderNeighborBordersOnCesium(neighbors);
+          buildAutoHotspotLobes(feature, state.lat, state.lon);
+          ensureTacticalAnimLoop();
+        }
         return addedAny;
       }
 
       function renderFallbackPolygonOnCesium(region, accent) {
         if (!region) return;
         var code = String(region.code || '').toUpperCase().trim();
-        // Never draw giant rectangular bounding-box trapezoids for continents or global view.
         if (!code || NON_COUNTRY_CODES[code]) return;
         if (!Array.isArray(region.polygon) || region.polygon.length < 3) return;
 
@@ -925,16 +1190,17 @@
           name: String(region.name || 'Zona destacada'),
           polygon: {
             hierarchy: Cesium.Cartesian3.fromDegreesArray(flat),
-            material: accent.withAlpha(0.22),
+            material: accent.withAlpha(0.42),
             outline: false,
             classificationType: Cesium.ClassificationType.TERRAIN
           }
         });
         addGlowingRing(
           flat,
-          Cesium.Color.fromCssColorString('#ffe5a3').withAlpha(0.99),
-          Cesium.Color.fromCssColorString('#ff9d1a').withAlpha(0.62)
+          Cesium.Color.fromCssColorString('#f1f5f9').withAlpha(0.98),
+          Cesium.Color.fromCssColorString('#2dd4a0').withAlpha(0.48)
         );
+        buildAutoHotspotLobes(null, state.lat, state.lon);
       }
 
       function renderHighlightOnCesium(region) {
@@ -946,12 +1212,15 @@
         lastHighlightCode = code;
         var reqSeq = ++highlightRequestSeq;
         clearHighlightOnCesium();
+        tactical.neighbors = [];
         if (!region || !code || NON_COUNTRY_CODES[code]) {
+          buildAutoHotspotLobes(null, state.lat, state.lon);
           requestRenderNow();
+          ensureTacticalAnimLoop();
           return;
         }
 
-        var accent = Cesium.Color.fromCssColorString(region.color || '#ffb84d');
+        var accent = Cesium.Color.fromCssColorString(region.color || tactical.accentFillHex || '#147D5D');
         loadCountriesGeoJson().then(function () {
           if (reqSeq !== highlightRequestSeq || !viewer || state.usingFallback) return;
           var feature = findCountryFeature(region);
@@ -1283,6 +1552,12 @@
 
       function updateCalloutPositionCesium() {
         if (!viewer || state.usingFallback || typeof window.Cesium === 'undefined') return;
+        // Suppress legacy amber callout card while dynamic tactical documentary overlay is active.
+        if (tactical.enabled) {
+          hideCalloutOverlay();
+          renderTacticalOverlayCesium();
+          return;
+        }
         if (state.cameraMode !== 'COUNTRY_ORBIT') {
           hideCalloutOverlay();
           return;
@@ -1314,6 +1589,613 @@
           positionCalloutAtScreen(win.x, win.y);
         } catch (e) {
           hideCalloutOverlay();
+        }
+      }
+
+      function easeOutCubic(t) {
+        var u = 1 - Math.max(0, Math.min(1, t));
+        return 1 - u * u * u;
+      }
+
+      function easeOutBack(t) {
+        var x = Math.max(0, Math.min(1, t));
+        var c1 = 1.70158;
+        var c3 = c1 + 1;
+        return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+      }
+
+      function clamp01(v) {
+        return Math.max(0, Math.min(1, v));
+      }
+
+      function stageProgress(elapsed, start, dur) {
+        if (dur <= 0) return elapsed >= start ? 1 : 0;
+        return clamp01((elapsed - start) / dur);
+      }
+
+      function nowMs() {
+        return (typeof performance !== 'undefined' && typeof performance.now === 'function')
+          ? performance.now()
+          : Date.now();
+      }
+
+      function hexToRgb(hex, fallback) {
+        var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+        var s = m ? m[1] : String(fallback || 'DF4926').replace('#', '');
+        return {
+          r: parseInt(s.slice(0, 2), 16),
+          g: parseInt(s.slice(2, 4), 16),
+          b: parseInt(s.slice(4, 6), 16)
+        };
+      }
+
+      function wrapLines(ctx, text, maxWidth, maxLines) {
+        var clean = String(text || '').trim().toUpperCase();
+        if (!clean) return [];
+        var words = clean.split(/\s+/);
+        var lines = [];
+        var current = '';
+        for (var i = 0; i < words.length; i++) {
+          var word = words[i];
+          var test = current ? (current + ' ' + word) : word;
+          if (ctx.measureText(test).width <= maxWidth || !current) {
+            current = test;
+          } else {
+            lines.push(current);
+            if (lines.length >= maxLines - 1) {
+              current = words.slice(i).join(' ');
+              break;
+            }
+            current = word;
+          }
+        }
+        if (current) lines.push(current);
+        if (lines.length > maxLines) lines.length = maxLines;
+        var last = lines.length - 1;
+        if (last >= 0 && ctx.measureText(lines[last]).width > maxWidth) {
+          var s = lines[last];
+          while (s.length > 2 && ctx.measureText(s + '…').width > maxWidth) {
+            s = s.slice(0, -1).trim();
+          }
+          lines[last] = s + '…';
+        }
+        return lines;
+      }
+
+      function drawRoundedRect(ctx, x, y, w, h, r) {
+        var rad = Math.min(r, w * 0.5, h * 0.5);
+        ctx.beginPath();
+        ctx.moveTo(x + rad, y);
+        ctx.lineTo(x + w - rad, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+        ctx.lineTo(x + w, y + h - rad);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+        ctx.lineTo(x + rad, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+        ctx.lineTo(x, y + rad);
+        ctx.quadraticCurveTo(x, y, x + rad, y);
+        ctx.closePath();
+      }
+
+      function drawAnimatedElbow(ctx, pts, progress, color, lineWidth, drawAnchorDot) {
+        if (progress <= 0 || pts.length < 2) return;
+        var total = 0;
+        var segLens = [];
+        for (var i = 0; i < pts.length - 1; i++) {
+          var l = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+          segLens.push(l);
+          total += l;
+        }
+        if (total <= 1) return;
+        var drawLen = total * clamp01(progress);
+
+        ctx.save();
+        if (drawAnchorDot) {
+          ctx.fillStyle = color;
+          ctx.shadowColor = 'rgba(0,0,0,0.8)';
+          ctx.shadowBlur = 4;
+          ctx.beginPath();
+          ctx.arc(pts[0].x, pts[0].y, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+        ctx.lineWidth = lineWidth + 1.8;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        var rem = drawLen;
+        for (var s = 0; s < segLens.length && rem > 0; s++) {
+          var len = segLens[s];
+          if (rem >= len) {
+            ctx.lineTo(pts[s + 1].x, pts[s + 1].y);
+            rem -= len;
+          } else {
+            var frac = rem / (len || 1);
+            ctx.lineTo(
+              pts[s].x + (pts[s + 1].x - pts[s].x) * frac,
+              pts[s].y + (pts[s + 1].y - pts[s].y) * frac
+            );
+            rem = 0;
+          }
+        }
+        ctx.stroke();
+
+        ctx.strokeStyle = color;
+        ctx.lineWidth = lineWidth;
+        ctx.shadowColor = 'rgba(255,255,255,0.45)';
+        ctx.shadowBlur = 3;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawCalloutChip(ctx, x, y, text, alignRight, alpha, isPrimary, fontScale) {
+        if (!text || alpha <= 0.01) return null;
+        var lines = [];
+        var fs = Math.round((isPrimary ? 10.5 : 9.5) * fontScale);
+        ctx.save();
+        ctx.font = '800 ' + fs + 'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        lines = wrapLines(ctx, text, isPrimary ? 154 * fontScale : 128 * fontScale, 2);
+        if (lines.length === 0) {
+          ctx.restore();
+          return null;
+        }
+        var maxLineW = 0;
+        for (var i = 0; i < lines.length; i++) {
+          var lw = ctx.measureText(lines[i]).width;
+          if (lw > maxLineW) maxLineW = lw;
+        }
+        var padX = 7 * fontScale;
+        var padY = 4.5 * fontScale;
+        var lineH = (fs + 2.5);
+        var boxW = maxLineW + padX * 2;
+        var boxH = lines.length * lineH + padY * 2 - 2;
+        var bx = alignRight ? (x - boxW) : x;
+        var by = y - boxH * 0.5;
+
+        ctx.globalAlpha = clamp01(alpha);
+        ctx.fillStyle = isPrimary ? 'rgba(9, 13, 16, 0.80)' : 'rgba(12, 18, 20, 0.68)';
+        ctx.strokeStyle = isPrimary ? 'rgba(241, 245, 249, 0.42)' : 'rgba(226, 232, 240, 0.24)';
+        ctx.lineWidth = 0.85;
+        drawRoundedRect(ctx, bx, by, boxW, boxH, 3.5);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#F8FAFC';
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
+        ctx.shadowBlur = 4;
+        ctx.textAlign = alignRight ? 'right' : 'left';
+        ctx.textBaseline = 'top';
+        var tx = alignRight ? (bx + boxW - padX) : (bx + padX);
+        var ty = by + padY;
+        for (var li = 0; li < lines.length; li++) {
+          ctx.fillText(lines[li], tx, ty + li * lineH);
+        }
+        ctx.restore();
+        return { x: bx, y: by, w: boxW, h: boxH };
+      }
+
+      function rectsOverlap(a, b, pad) {
+        if (!a || !b) return false;
+        return !(a.x + a.w + pad < b.x || b.x + b.w + pad < a.x || a.y + a.h + pad < b.y || b.y + b.h + pad < a.y);
+      }
+
+      function drawOrganicHotspot(ctx, sx, sy, baseR, seedA, seedB, alpha, rgb) {
+        if (alpha <= 0.01 || baseR < 6) return;
+        ctx.save();
+        var lobes = 3;
+        for (var i = 0; i < lobes; i++) {
+          var s1 = hashSeed(seedA + i * 3.17, seedB + i * 1.91);
+          var s2 = hashSeed(seedB + i * 4.13, seedA + i * 2.41);
+          var ang = s1 * Math.PI * 2;
+          var off = i === 0 ? 0 : baseR * (0.18 + s2 * 0.22);
+          var lx = sx + Math.cos(ang) * off;
+          var ly = sy + Math.sin(ang) * off;
+          var lr = baseR * (i === 0 ? 1.0 : (0.64 + s1 * 0.34));
+          var grad = ctx.createRadialGradient(lx, ly, lr * 0.06, lx, ly, lr);
+          grad.addColorStop(0.0, 'rgba(' + Math.min(255, rgb.r + 18) + ',' + Math.min(255, rgb.g + 16) + ',' + rgb.b + ',' + (alpha * 0.78).toFixed(3) + ')');
+          grad.addColorStop(0.45, 'rgba(' + rgb.r + ',' + Math.max(0, rgb.g - 14) + ',' + Math.max(0, rgb.b - 10) + ',' + (alpha * 0.46).toFixed(3) + ')');
+          grad.addColorStop(0.82, 'rgba(' + Math.max(0, rgb.r - 36) + ',' + Math.max(0, rgb.g - 32) + ',' + Math.max(0, rgb.b - 20) + ',' + (alpha * 0.14).toFixed(3) + ')');
+          grad.addColorStop(1.0, 'rgba(' + Math.max(0, rgb.r - 36) + ',0,0,0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(lx, ly, lr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function drawCrimsonTriangleBadge(ctx, cx, cy, triSize, label, scale, alpha) {
+        if (scale <= 0.02 || alpha <= 0.01) return null;
+        var s = triSize * scale;
+        var topY = cy - s * 0.62;
+        var botY = cy + s * 0.44;
+        var halfW = s * 0.66;
+
+        ctx.save();
+        ctx.globalAlpha = clamp01(alpha);
+        ctx.shadowColor = 'rgba(224, 42, 30, 0.78)';
+        ctx.shadowBlur = 16;
+
+        // Soft outer crimson glow + sharp equilateral badge
+        ctx.beginPath();
+        ctx.moveTo(cx, topY);
+        ctx.lineTo(cx + halfW, botY);
+        ctx.lineTo(cx - halfW, botY);
+        ctx.closePath();
+
+        var triGrad = ctx.createLinearGradient(cx, topY, cx, botY);
+        triGrad.addColorStop(0, '#F03D30');
+        triGrad.addColorStop(1, '#BE1F18');
+        ctx.fillStyle = triGrad;
+        ctx.fill();
+
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = 'rgba(255, 224, 218, 0.45)';
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+
+        // Condensed uppercase label centered neatly inside the wider lower half of the triangle
+        var cleanLabel = String(label || '').trim().toUpperCase();
+        if (cleanLabel) {
+          var fs = Math.max(7.5, Math.min(13.5, triSize * 0.165));
+          ctx.font = '900 ' + fs.toFixed(1) + 'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+          var lines = wrapLines(ctx, cleanLabel, halfW * 1.48, 2);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.shadowColor = 'rgba(60, 0, 0, 0.8)';
+          ctx.shadowBlur = 3;
+          var lineH = fs * 1.06;
+          var centerTextY = cy + s * 0.10;
+          if (lines.length === 1) {
+            ctx.fillText(lines[0], cx, centerTextY);
+          } else if (lines.length >= 2) {
+            ctx.fillText(lines[0], cx, centerTextY - lineH * 0.48);
+            ctx.fillText(lines[1], cx, centerTextY + lineH * 0.48);
+          }
+        }
+        ctx.restore();
+
+        return {
+          x: cx - halfW,
+          y: topY,
+          w: halfW * 2,
+          h: botY - topY
+        };
+      }
+
+      function resizeTacticalCanvas() {
+        if (!tacticalCanvas || !tacticalCtx) return null;
+        var w = Math.max(1, window.innerWidth || 360);
+        var h = Math.max(1, window.innerHeight || 640);
+        var dpr = Math.min(2, window.devicePixelRatio || 1);
+        var targetW = Math.round(w * dpr);
+        var targetH = Math.round(h * dpr);
+        if (tacticalCanvas.width !== targetW || tacticalCanvas.height !== targetH) {
+          tacticalCanvas.width = targetW;
+          tacticalCanvas.height = targetH;
+        }
+        tacticalCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        return { w: w, h: h };
+      }
+
+      function projectCesiumPoint(lat, lon, occluder, projFn) {
+        if (!viewer || !projFn || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+        try {
+          var worldPos = Cesium.Cartesian3.fromDegrees(lon, lat, 0);
+          if (occluder && !occluder.isPointVisible(worldPos)) return null;
+          var win = projFn(viewer.scene, worldPos);
+          if (!Cesium.defined(win) || !Number.isFinite(win.x) || !Number.isFinite(win.y)) return null;
+          return { x: win.x, y: win.y };
+        } catch (e) {
+          return null;
+        }
+      }
+
+      function renderTacticalFrame(elapsedSec, projectFn) {
+        if (!tacticalCtx || !tacticalCanvas) return;
+        var dims = resizeTacticalCanvas();
+        if (!dims) return;
+        var w = dims.w;
+        var h = dims.h;
+        tacticalCtx.clearRect(0, 0, w, h);
+
+        if (!tactical.enabled || state.cameraMode === 'COCKPIT') {
+          if (tacticalGridEl) tacticalGridEl.classList.remove('visible');
+          return;
+        }
+        if (tacticalGridEl) {
+          var showGrid = state.style === 'normal' || state.style === 'noir' || state.style === 'crt';
+          if (showGrid) tacticalGridEl.classList.add('visible');
+          else tacticalGridEl.classList.remove('visible');
+        }
+
+        var minDim = Math.min(w, h);
+        var fontScale = minDim < 280 ? 0.80 : (minDim < 440 ? 0.90 : 1.0);
+        var isFull = h > w * 1.1 || h >= 520;
+        var marginX = 12;
+        var topSafe = isFull ? 76 : 36;
+        var bottomSafe = isFull ? 132 : 16;
+        var rgbHot = hexToRgb(tactical.hotspotHex, '#DF4926');
+        var t = tactical.reducedMotion ? 9.0 : Math.max(0, elapsedSec);
+
+        // Stage 3: Organic feathered crimson/vermilion hotspot blotches
+        var hsList = (Array.isArray(tactical.hotspots) && tactical.hotspots.length > 0)
+          ? tactical.hotspots
+          : tactical.autoLobes;
+        var baseHotR = Math.max(30, Math.min(108, minDim * (tactical.zoomLevel === 'DETAIL' ? 0.23 : 0.175)));
+        for (var hi = 0; hi < hsList.length && hi < 5; hi++) {
+          var hs = hsList[hi];
+          var hp = projectFn(safeNum(hs.lat, NaN), safeNum(hs.lon, NaN));
+          if (!hp || hp.x < -baseHotR || hp.x > w + baseHotR || hp.y < -baseHotR || hp.y > h + baseHotR) continue;
+          var hpProg = easeOutCubic(stageProgress(t, 0.95 + hi * 0.16, 0.85));
+          if (hpProg <= 0.01) continue;
+          var pulse = 1.0 + (t > 4.6 ? Math.sin((t - 4.6) * 1.9 + hi * 1.3) * 0.045 : 0);
+          var rScale = (0.38 + 0.62 * hpProg) * safeNum(hs.weight, 0.88) * safeNum(hs.radiusFactor, 1.0) * pulse;
+          drawOrganicHotspot(tacticalCtx, hp.x, hp.y, baseHotR * rScale, hs.lat, hs.lon, hpProg * 0.82, rgbHot);
+        }
+
+        var occupiedRects = [];
+        var focusPt = projectFn(safeNum(tactical.focusLat, state.lat), safeNum(tactical.focusLon, state.lon));
+        var hasValidFocus = focusPt && focusPt.x > 8 && focusPt.x < w - 8 && focusPt.y > 8 && focusPt.y < h - 8;
+
+        // Stage 4: Primary Crimson Geometric Triangle Focal Badge
+        var triRect = null;
+        var triSize = Math.max(46, Math.min(84, minDim * 0.165));
+        if (hasValidFocus && tactical.showFocalBadge) {
+          var badgeT = stageProgress(t, 1.80, 0.62);
+          if (badgeT > 0.01) {
+            var badgeScale = easeOutBack(badgeT);
+            triRect = drawCrimsonTriangleBadge(
+              tacticalCtx,
+              focusPt.x,
+              focusPt.y,
+              triSize,
+              tactical.badgeText,
+              badgeScale,
+              clamp01(badgeT * 1.6)
+            );
+            if (triRect) occupiedRects.push(triRect);
+          }
+        }
+
+        // Stage 6: Clockwise Dashed Circular Encirclement Ring around focus
+        var ringR = Math.max(54, Math.min(126, minDim * (tactical.zoomLevel === 'DETAIL' ? 0.30 : 0.255)));
+        // Clamp ring softly so it stays balanced inside narrow 16:9 cards
+        if (minDim < 280) {
+          ringR = Math.min(ringR, minDim * 0.33);
+        }
+        if (hasValidFocus && tactical.showEncirclement) {
+          var ringT = easeOutCubic(stageProgress(t, 3.05, 1.05));
+          if (ringT > 0.01) {
+            var sweepRad = ringT * Math.PI * 2;
+            var ringPulse = t > 4.2 ? (0.80 + 0.16 * Math.sin((t - 4.2) * 2.2)) : 0.92;
+            tacticalCtx.save();
+            tacticalCtx.beginPath();
+            tacticalCtx.arc(focusPt.x, focusPt.y, ringR, -Math.PI * 0.5, -Math.PI * 0.5 + sweepRad, false);
+            tacticalCtx.setLineDash([Math.max(8, ringR * 0.14), Math.max(6, ringR * 0.095)]);
+            tacticalCtx.lineCap = 'butt';
+            tacticalCtx.strokeStyle = 'rgba(0, 0, 0, 0.42)';
+            tacticalCtx.lineWidth = Math.max(3.6, ringR * 0.056);
+            tacticalCtx.globalAlpha = ringPulse * 0.72;
+            tacticalCtx.stroke();
+
+            tacticalCtx.strokeStyle = tactical.accentBorderHex || '#F1F5F9';
+            tacticalCtx.lineWidth = Math.max(2.2, ringR * 0.036);
+            tacticalCtx.globalAlpha = ringPulse;
+            tacticalCtx.stroke();
+            tacticalCtx.restore();
+          }
+        }
+
+        // Stage 5: Inner white L-shaped elbow leader line + condensed callout label
+        if (hasValidFocus && tactical.innerLabel) {
+          var innerLineT = easeOutCubic(stageProgress(t, 2.48, 0.52));
+          var innerTextT = easeOutCubic(stageProgress(t, 2.86, 0.38));
+          if (innerLineT > 0.01) {
+            var preferLeft = focusPt.x > w * 0.42;
+            var dirX = preferLeft ? -1 : 1;
+            var startX = focusPt.x + dirX * (triSize * 0.28);
+            var startY = focusPt.y - triSize * 0.14;
+            var elbowX = startX + dirX * (22 * fontScale);
+            var elbowY = startY - (20 * fontScale);
+            var endX = elbowX + dirX * (26 * fontScale);
+            endX = Math.max(marginX + 68 * fontScale, Math.min(w - marginX - 68 * fontScale, endX));
+            elbowY = Math.max(topSafe + 12, Math.min(h - bottomSafe - 16, elbowY));
+            drawAnimatedElbow(
+              tacticalCtx,
+              [{ x: startX, y: startY }, { x: elbowX, y: elbowY }, { x: endX, y: elbowY }],
+              innerLineT,
+              tactical.accentBorderHex || '#F1F5F9',
+              1.65,
+              true
+            );
+            if (innerTextT > 0.01) {
+              var innerRect = drawCalloutChip(
+                tacticalCtx,
+                endX + dirX * 5,
+                elbowY,
+                tactical.innerLabel,
+                preferLeft,
+                innerTextT,
+                true,
+                fontScale
+              );
+              if (innerRect) occupiedRects.push(innerRect);
+            }
+          }
+        }
+
+        // Stage 6b: Outer white L-shaped elbow leader line anchored on the encirclement ring
+        if (hasValidFocus && tactical.showEncirclement && tactical.outerLabel) {
+          var outerLineT = easeOutCubic(stageProgress(t, 3.68, 0.50));
+          var outerTextT = easeOutCubic(stageProgress(t, 4.02, 0.38));
+          if (outerLineT > 0.01) {
+            var goRight = focusPt.x < w * 0.62;
+            var attachAngle = goRight ? -Math.PI * 0.28 : -Math.PI * 0.72;
+            var ax = focusPt.x + Math.cos(attachAngle) * ringR;
+            var ay = focusPt.y + Math.sin(attachAngle) * ringR;
+            var oDir = goRight ? 1 : -1;
+            var ex = ax + oDir * (18 * fontScale);
+            var ey = Math.max(topSafe + 14, ay - (16 * fontScale));
+            var ox = ex + oDir * (20 * fontScale);
+            if (goRight && ox > w - marginX - 96 * fontScale) {
+              oDir = -1;
+              goRight = false;
+              ex = ax - 18 * fontScale;
+              ox = Math.max(marginX + 96 * fontScale, ex - 20 * fontScale);
+            } else if (!goRight && ox < marginX + 96 * fontScale) {
+              oDir = 1;
+              goRight = true;
+              ex = ax + 18 * fontScale;
+              ox = Math.min(w - marginX - 96 * fontScale, ex + 20 * fontScale);
+            }
+            drawAnimatedElbow(
+              tacticalCtx,
+              [{ x: ax, y: ay }, { x: ex, y: ey }, { x: ox, y: ey }],
+              outerLineT,
+              tactical.accentBorderHex || '#F1F5F9',
+              1.65,
+              true
+            );
+            if (outerTextT > 0.01) {
+              var outerRect = drawCalloutChip(
+                tacticalCtx,
+                ox + oDir * 5,
+                ey,
+                tactical.outerLabel,
+                !goRight,
+                outerTextT,
+                true,
+                fontScale
+              );
+              if (outerRect) occupiedRects.push(outerRect);
+            }
+          }
+        }
+
+        // Stage 2: Dynamic neighboring region floating translucent label chips (zero hardcoded names)
+        if (Array.isArray(tactical.neighbors) && tactical.neighbors.length > 0 && state.cameraMode === 'COUNTRY_ORBIT') {
+          for (var ni = 0; ni < tactical.neighbors.length; ni++) {
+            var nb = tactical.neighbors[ni];
+            var np = projectFn(safeNum(nb.lat, NaN), safeNum(nb.lon, NaN));
+            if (!np || np.x < marginX + 26 || np.x > w - marginX - 26 || np.y < topSafe + 10 || np.y > h - bottomSafe - 14) {
+              continue;
+            }
+            var nbProg = easeOutCubic(stageProgress(t, 0.45 + ni * 0.14, 0.42));
+            if (nbProg <= 0.01) continue;
+            tacticalCtx.save();
+            var nfs = Math.round(9.0 * fontScale);
+            tacticalCtx.font = '600 ' + nfs + 'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+            var nbText = String(nb.name || '').trim();
+            if (nbText.length > 18) nbText = nbText.slice(0, 17).trim() + '…';
+            var ntw = tacticalCtx.measureText(nbText).width;
+            var nRect = {
+              x: np.x - (ntw * 0.5 + 6),
+              y: np.y - (nfs * 0.5 + 4),
+              w: ntw + 12,
+              h: nfs + 8
+            };
+            tacticalCtx.restore();
+
+            var overlaps = false;
+            for (var oi = 0; oi < occupiedRects.length; oi++) {
+              if (rectsOverlap(nRect, occupiedRects[oi], 6)) {
+                overlaps = true;
+                break;
+              }
+            }
+            if (overlaps) continue;
+            occupiedRects.push(nRect);
+
+            tacticalCtx.save();
+            tacticalCtx.globalAlpha = nbProg * 0.86;
+            tacticalCtx.fillStyle = 'rgba(20, 32, 30, 0.58)';
+            tacticalCtx.strokeStyle = 'rgba(226, 232, 240, 0.25)';
+            tacticalCtx.lineWidth = 0.7;
+            drawRoundedRect(tacticalCtx, nRect.x, nRect.y, nRect.w, nRect.h, 3);
+            tacticalCtx.fill();
+            tacticalCtx.stroke();
+            tacticalCtx.font = '600 ' + nfs + 'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+            tacticalCtx.fillStyle = 'rgba(235, 244, 242, 0.92)';
+            tacticalCtx.textAlign = 'center';
+            tacticalCtx.textBaseline = 'middle';
+            tacticalCtx.fillText(nbText, np.x, np.y + 0.5);
+            tacticalCtx.restore();
+          }
+        }
+      }
+
+      function renderTacticalOverlayCesium() {
+        if (!viewer || state.usingFallback || typeof window.Cesium === 'undefined') return;
+        var occluder = null;
+        var projFn = null;
+        try {
+          occluder = new Cesium.EllipsoidalOccluder(Cesium.Ellipsoid.WGS84, viewer.camera.positionWC);
+          projFn = (Cesium.SceneTransforms && typeof Cesium.SceneTransforms.worldToWindowCoordinates === 'function')
+            ? Cesium.SceneTransforms.worldToWindowCoordinates
+            : (Cesium.SceneTransforms && Cesium.SceneTransforms.wgs84ToWindowCoordinates);
+        } catch (e) {}
+        if (!projFn) return;
+        var elapsed = (nowMs() - tactical.startMs) / 1000;
+        renderTacticalFrame(elapsed, function (lat, lon) {
+          return projectCesiumPoint(lat, lon, occluder, projFn);
+        });
+      }
+
+      function tacticalAnimTick() {
+        tactical.rafId = null;
+        if (!tactical.enabled || state.usingFallback) return;
+        renderTacticalOverlayCesium();
+        var elapsed = (nowMs() - tactical.startMs) / 1000;
+        // Keep animating smoothly through the 4.65s choreography, then continue gently pulsing ring/hotspots.
+        if (!tactical.reducedMotion && elapsed < TACTICAL_ANIM_COMPLETE_SEC + 18.0) {
+          tactical.rafId = requestAnimationFrame(tacticalAnimTick);
+        }
+      }
+
+      function ensureTacticalAnimLoop() {
+        if (state.usingFallback || !tactical.enabled) return;
+        if (tactical.rafId === null) {
+          tactical.rafId = requestAnimationFrame(tacticalAnimTick);
+        }
+      }
+
+      function applyTacticalConfig(cfg, forceRestart) {
+        if (!cfg || typeof cfg !== 'object') return;
+        var prevKey = tactical.sequenceKey;
+        var nextKey = String(cfg.sequenceKey || '');
+        tactical.enabled = cfg.enabled !== false;
+        tactical.mode = String(cfg.mode || state.cameraMode || 'COUNTRY_ORBIT');
+        tactical.focusLat = safeNum(cfg.focusLat, state.lat);
+        tactical.focusLon = safeNum(cfg.focusLon, state.lon);
+        tactical.regionCode = String(cfg.regionCode || '');
+        tactical.regionName = String(cfg.regionName || '');
+        tactical.badgeText = String(cfg.badgeText || cfg.regionName || '');
+        tactical.innerLabel = String(cfg.innerLabel || '');
+        tactical.outerLabel = String(cfg.outerLabel || '');
+        tactical.zoomLevel = String(cfg.zoomLevel || 'CONTEXT');
+        tactical.showEncirclement = cfg.showEncirclement !== false;
+        tactical.showFocalBadge = cfg.showFocalBadge !== false;
+        if (cfg.accentFillHex) tactical.accentFillHex = String(cfg.accentFillHex);
+        if (cfg.accentBorderHex) tactical.accentBorderHex = String(cfg.accentBorderHex);
+        if (cfg.hotspotHex) tactical.hotspotHex = String(cfg.hotspotHex);
+        tactical.hotspots = Array.isArray(cfg.hotspots) ? cfg.hotspots : [];
+        if (typeof cfg.reducedMotion === 'boolean') tactical.reducedMotion = cfg.reducedMotion;
+        tactical.sequenceKey = nextKey;
+
+        if (forceRestart || (nextKey && nextKey !== prevKey)) {
+          tactical.startMs = nowMs();
+        }
+        applyImageryDocumentaryGrade();
+        if (tactical.enabled) {
+          hideCalloutOverlay();
+        }
+        if (viewer && !state.usingFallback) {
+          renderTacticalOverlayCesium();
+          ensureTacticalAnimLoop();
+          requestRenderNow();
         }
       }
 
@@ -1654,6 +2536,7 @@
           notifyBridge('onGlobeReady', { engine: 'cesiumjs', minAltMeters: MIN_ALT_METERS });
 
           applyCalloutContent(state.callout);
+          applyImageryDocumentaryGrade();
           if (state.hasCameraCommand) {
             var initCountry = Boolean(state.highlight && state.highlight.code && !NON_COUNTRY_CODES[String(state.highlight.code).toUpperCase()]);
             flyCameraCesium(state.lat, state.lon, state.altMeters, state.pitchDeg, 1.0, initCountry, initCountry);
@@ -1664,6 +2547,7 @@
           renderEntitiesOnCesium(state.entities);
           renderHighlightOnCesium(state.highlight);
           renderUserLocationOnCesium(state.userLocation);
+          ensureTacticalAnimLoop();
         } catch (err) {
           var initMsg = String((err && err.message) || err || 'initCesium failed');
           emitGlError('ERROR', 'initCesium: ' + initMsg);
@@ -1741,22 +2625,29 @@
           var altFactor = Math.max(0.78, Math.min(2.2, 4200000 / Math.max(400000, state.altMeters)));
           var r = Math.min(w, h) * 0.36 * altFactor;
 
+          var isDoc = state.style === 'normal';
           var glow = ctx.createRadialGradient(cx, cy, r * 0.72, cx, cy, r * 1.24);
-          glow.addColorStop(0, 'rgba(46, 156, 238, 0.36)');
+          glow.addColorStop(0, isDoc ? 'rgba(92, 118, 116, 0.24)' : 'rgba(46, 156, 238, 0.36)');
           glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
           ctx.fillStyle = glow;
           ctx.beginPath();
           ctx.arc(cx, cy, r * 1.24, 0, Math.PI * 2);
           ctx.fill();
 
-          // Deep sunlit ocean gradient sphere
+          // Deep monochrome ocean gradient sphere in tactical mode
           var ocean = ctx.createRadialGradient(cx - r * 0.32, cy - r * 0.32, r * 0.1, cx, cy, r);
-          ocean.addColorStop(0, '#1e649f');
-          ocean.addColorStop(0.55, '#103c68');
-          ocean.addColorStop(1, '#081d38');
+          if (isDoc) {
+            ocean.addColorStop(0, '#3a3f44');
+            ocean.addColorStop(0.55, '#25292d');
+            ocean.addColorStop(1, '#14171a');
+          } else {
+            ocean.addColorStop(0, '#1e649f');
+            ocean.addColorStop(0.55, '#103c68');
+            ocean.addColorStop(1, '#081d38');
+          }
           ctx.fillStyle = ocean;
-          ctx.strokeStyle = 'rgba(92, 225, 255, 0.55)';
-          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = isDoc ? 'rgba(226, 232, 240, 0.32)' : 'rgba(92, 225, 255, 0.55)';
+          ctx.lineWidth = 1.4;
           ctx.beginPath();
           ctx.arc(cx, cy, r, 0, Math.PI * 2);
           ctx.fill();
@@ -1768,7 +2659,7 @@
           ctx.clip();
 
           // Subtle graticule
-          ctx.strokeStyle = 'rgba(130, 210, 255, 0.12)';
+          ctx.strokeStyle = isDoc ? 'rgba(226, 232, 240, 0.08)' : 'rgba(130, 210, 255, 0.12)';
           ctx.lineWidth = 0.7;
           for (var lat = -60; lat <= 60; lat += 30) {
             ctx.beginPath();
@@ -1797,30 +2688,36 @@
               drawFeature(
                 countriesGeoJson.features[fi],
                 cx, cy, r, curLat, curLon,
-                'rgba(62, 118, 92, 0.92)',
-                'rgba(148, 224, 240, 0.42)',
-                0.8
+                isDoc ? 'rgba(38, 41, 43, 0.96)' : 'rgba(62, 118, 92, 0.92)',
+                isDoc ? 'rgba(241, 245, 249, 0.36)' : 'rgba(148, 224, 240, 0.42)',
+                0.85
               );
             }
           }
 
-          // Highlight active country in glowing amber-gold
+          // Highlight active country in emerald-teal with crisp luminous white border
           if (state.highlight) {
             var feat = findCountryFeature(state.highlight);
             if (feat) {
               drawFeature(
                 feat,
                 cx, cy, r, curLat, curLon,
-                'rgba(255, 168, 56, 0.28)',
-                '#ffb84d',
-                2.8
+                'rgba(20, 125, 93, 0.56)',
+                '#f1f5f9',
+                2.2
               );
             }
           }
 
           ctx.restore();
 
-          if (state.callout && state.callout.active) {
+          if (tactical.enabled) {
+            hideCalloutOverlay();
+            var fbElapsed = (nowMs() - tactical.startMs) / 1000;
+            renderTacticalFrame(fbElapsed, function (la, lo) {
+              return project(la, lo, cx, cy, r, curLat, curLon);
+            });
+          } else if (state.callout && state.callout.active) {
             var cp = project(safeNum(state.callout.lat, 0), safeNum(state.callout.lon, 0), cx, cy, r, curLat, curLon);
             if (cp) {
               positionCalloutAtScreen(cp.x, cp.y);
@@ -1888,6 +2785,10 @@
           var focusKey = key || (state.lat.toFixed(2) + ',' + state.lon.toFixed(2));
           var isNewCountry = focusKey !== orbit.lastFocusedKey;
           orbit.lastFocusedKey = focusKey;
+          if (isNewCountry) {
+            tactical.startMs = nowMs();
+            ensureTacticalAnimLoop();
+          }
           flyCameraCesium(state.lat, state.lon, state.altMeters, state.pitchDeg, 2.35, isNewCountry && isCountry, isNewCountry && isCountry);
         },
         setCallout: function (calloutObj) {
@@ -1898,6 +2799,12 @@
             updateCalloutPositionCesium();
             requestRenderNow();
           }
+        },
+        setTacticalSequence: function (cfg) {
+          applyTacticalConfig(cfg, false);
+        },
+        playTacticalSequence: function (cfg) {
+          applyTacticalConfig(cfg || tactical, true);
         },
         setCameraMode: function (mode, trackedObj) {
           var safeMode = ['COUNTRY_ORBIT', 'FLIGHTS_TRAFFIC', 'COCKPIT', 'FOLLOW_SATELLITE'].indexOf(mode) >= 0 ? mode : 'COUNTRY_ORBIT';

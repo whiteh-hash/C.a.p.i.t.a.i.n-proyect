@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="voice_talk"
+        android:enabled="true"
+        android:icon="@drawable/ic_stat_capitain"
+        android:shortcutShortLabel="@string/shortcut_voice_short"
+        android:shortcutLongLabel="@string/shortcut_voice_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.capitain.qrxvkt"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="com.example.START_VOICE" android:value="true" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="toggle_bubble"
+        android:enabled="true"
+        android:icon="@drawable/ic_stat_capitain"
+        android:shortcutShortLabel="@string/shortcut_bubble_short"
+        android:shortcutLongLabel="@string/shortcut_bubble_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.capitain.qrxvkt"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="com.example.EXTRA_TOGGLE_BUBBLE" android:value="true" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="open_terminal"
+        android:enabled="true"
+        android:icon="@drawable/ic_hex_settings"
+        android:shortcutShortLabel="@string/shortcut_terminal_short"
+        android:shortcutLongLabel="@string/shortcut_terminal_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.capitain.qrxvkt"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="com.example.EXTRA_OPEN_DEST" android:value="TERMINAL" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="open_settings"
+        android:enabled="true"
+        android:icon="@drawable/ic_hex_settings"
+        android:shortcutShortLabel="@string/shortcut_settings_short"
+        android:shortcutLongLabel="@string/shortcut_settings_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.capitain.qrxvkt"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="com.example.EXTRA_OPEN_DEST" android:value="SETTINGS" />
+        </intent>
+    </shortcut>
+</shortcuts>

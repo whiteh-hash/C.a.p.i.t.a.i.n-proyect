@@ -72,6 +72,7 @@ class VoiceEngine(private val context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val audioRouteMonitor = AudioRouteMonitor(context)
     private val kokoroClient = KokoroTtsClient(context.cacheDir)
 
     private var activeFocusRequest: AudioFocusRequest? = null
@@ -149,6 +150,8 @@ class VoiceEngine(private val context: Context) {
     private val _availableVoices = MutableStateFlow<List<VoiceOption>>(emptyList())
     val availableVoices: StateFlow<List<VoiceOption>> = _availableVoices.asStateFlow()
 
+    val activeAudioRoute: StateFlow<String> = audioRouteMonitor.activeRoute
+
     private var onTranscript: ((String) -> Unit)? = null
     private var onSpeechError: ((String) -> Unit)? = null
     private var onSpeakFinished: (() -> Unit)? = null
@@ -161,6 +164,7 @@ class VoiceEngine(private val context: Context) {
     }
 
     init {
+        audioRouteMonitor.start()
         mainHandler.post { initTextToSpeech() }
     }
 
@@ -1192,6 +1196,7 @@ class VoiceEngine(private val context: Context) {
         activeBeats = emptyList()
         onSpeakFinished = null
         mainHandler.post {
+            audioRouteMonitor.stop()
             releaseKokoroPlayer()
             abandonAudioFocusIfHeld()
             stopSpeakingEnvelope()

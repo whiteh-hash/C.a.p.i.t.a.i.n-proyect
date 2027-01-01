@@ -35,6 +35,22 @@ class SpatialDiskCache(private val cacheDir: File?) {
         }
     }
 
+    fun pruneOlderThan(maxAgeMs: Long, nowMs: Long = System.currentTimeMillis()): Int {
+        val dir = cacheDir ?: return 0
+        val files = dir.listFiles() ?: return 0
+        var deleted = 0
+        files.forEach { file ->
+            if (!file.isFile) return@forEach
+            val ageMs = nowMs - file.lastModified()
+            if (ageMs > maxAgeMs || file.name.endsWith(".tmp")) {
+                if (runCatching { file.delete() }.getOrDefault(false)) {
+                    deleted++
+                }
+            }
+        }
+        return deleted
+    }
+
     private fun resolveSafeFile(dir: File, key: String): File? {
         val hash = sha256Hex(key).take(32)
         val canonicalDir = runCatching { dir.canonicalFile }.getOrNull() ?: return null

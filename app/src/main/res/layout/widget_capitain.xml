@@ -27,11 +27,14 @@
             android:letterSpacing="0.12" />
 
         <TextView
+            android:id="@+id/widget_status_text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Toca para hablar"
             android:textColor="#FF8EA0B5"
-            android:textSize="11sp" />
+            android:textSize="11sp"
+            android:maxLines="1"
+            android:ellipsize="end" />
     </LinearLayout>
 
     <ImageButton

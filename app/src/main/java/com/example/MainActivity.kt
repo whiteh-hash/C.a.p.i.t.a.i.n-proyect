@@ -27,6 +27,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -73,6 +74,9 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -100,6 +104,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -109,6 +114,8 @@ import com.example.assist.AssistPermissionNavigator
 import com.example.assist.CapitainBubbleService
 import com.example.assist.CapitainVoiceInteractionService
 import com.example.system.CapitainTileService
+import com.example.system.IncomingAction
+import com.example.system.ShareIntentHandler
 import com.example.tools.PendingConfirmation
 import com.example.ui.AppDestination
 import com.example.ui.CapitainViewModel
@@ -142,8 +149,11 @@ class MainActivity : FragmentActivity() {
     private val viewModel: CapitainViewModel by viewModels()
     private val pendingVoiceLaunch = mutableStateOf(false)
     private val pendingAssistPrompt = mutableStateOf<String?>(null)
+    private val pendingSharedImage = mutableStateOf<android.net.Uri?>(null)
+    private val pendingNavDest = mutableStateOf<AppDestination?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         captureIncomingIntent(intent)
@@ -160,6 +170,10 @@ class MainActivity : FragmentActivity() {
                     onConsumeVoiceLaunch = { pendingVoiceLaunch.value = false },
                     pendingAssistPrompt = pendingAssistPrompt.value,
                     onConsumeAssistPrompt = { pendingAssistPrompt.value = null },
+                    pendingSharedImage = pendingSharedImage.value,
+                    onConsumeSharedImage = { pendingSharedImage.value = null },
+                    pendingNavDest = pendingNavDest.value,
+                    onConsumeNavDest = { pendingNavDest.value = null },
                     onRequestBiometric = { title, subtitle, onSuccess, onCancel ->
                         launchBiometricPrompt(title, subtitle, onSuccess, onCancel)
                     },
@@ -193,6 +207,35 @@ class MainActivity : FragmentActivity() {
 
     private fun captureIncomingIntent(incoming: Intent?) {
         if (incoming == null) return
+        when (val action = ShareIntentHandler.parse(incoming)) {
+            is IncomingAction.ToggleBubble -> {
+                if (CapitainBubbleService.isRunning.value) {
+                    AssistPermissionNavigator.stopBubble(this)
+                } else {
+                    AssistPermissionNavigator.startBubbleOrRedirect(this)
+                }
+                return
+            }
+
+            is IncomingAction.NavigateTo -> {
+                AppDestination.entries.firstOrNull {
+                    it.name.equals(action.destinationName, ignoreCase = true)
+                }?.let { pendingNavDest.value = it }
+                return
+            }
+
+            is IncomingAction.PromptText -> {
+                pendingAssistPrompt.value = action.text
+                return
+            }
+
+            is IncomingAction.VisionImage -> {
+                pendingSharedImage.value = action.uri
+                return
+            }
+
+            null -> Unit
+        }
         val prompt = incoming.getStringExtra(CapitainVoiceInteractionService.EXTRA_ASSIST_PROMPT)
         if (!prompt.isNullOrBlank()) {
             pendingAssistPrompt.value = prompt
@@ -246,6 +289,10 @@ private fun CapitainRoot(
     onConsumeVoiceLaunch: () -> Unit,
     pendingAssistPrompt: String?,
     onConsumeAssistPrompt: () -> Unit,
+    pendingSharedImage: android.net.Uri?,
+    onConsumeSharedImage: () -> Unit,
+    pendingNavDest: AppDestination?,
+    onConsumeNavDest: () -> Unit,
     onRequestBiometric: (String, String, () -> Unit, () -> Unit) -> Unit,
     onSetSecureFlag: (Boolean) -> Unit,
     onSetImmersiveBars: (Boolean) -> Unit
@@ -428,6 +475,22 @@ private fun CapitainRoot(
         }
     }
 
+    LaunchedEffect(pendingSharedImage, uiState.onboarded) {
+        val imageUri = pendingSharedImage
+        if (imageUri != null && uiState.onboarded) {
+            onConsumeSharedImage()
+            viewModel.analyzeVisionImageUri(imageUri)
+        }
+    }
+
+    LaunchedEffect(pendingNavDest, uiState.onboarded) {
+        val target = pendingNavDest
+        if (target != null && uiState.onboarded) {
+            onConsumeNavDest()
+            viewModel.navigate(target)
+        }
+    }
+
     EdgeAuraFrame(
         auraState = uiState.aura,
         reducedMotion = uiState.reducedMotion,
@@ -540,12 +603,51 @@ private fun CapitainRoot(
                     WindowInsets.safeDrawing
                 }
             ) { innerPadding ->
-                Box(
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
                 ) {
-                Column(modifier = Modifier.fillMaxSize()) {
+                val showNavRail = maxWidth >= 600.dp && !immersiveReportActive
+                Row(modifier = Modifier.fillMaxSize()) {
+                    if (showNavRail) {
+                        NavigationRail(
+                            containerColor = ObsidianSurface,
+                            contentColor = TitaniumPrimary,
+                            modifier = Modifier.testTag("adaptive_nav_rail")
+                        ) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            AppDestination.entries.forEach { dest ->
+                                val selected = uiState.destination == dest
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = { viewModel.navigate(dest) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = destinationIcon(dest, selected),
+                                            contentDescription = destinationLabel(dest)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = destinationLabel(dest),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    colors = NavigationRailItemDefaults.colors(
+                                        selectedIconColor = CyanPresence,
+                                        selectedTextColor = TitaniumPrimary,
+                                        indicatorColor = CyanDeepContainer,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    modifier = Modifier.testTag("rail_${dest.name.lowercase()}")
+                                )
+                            }
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f).fillMaxSize()) {
                     if (uiState.destination != AppDestination.COMMAND) {
                         SecondarySectionTopBar(
                             title = destinationLabel(uiState.destination),
@@ -780,6 +882,7 @@ private fun CapitainRoot(
                                 }
                             )
                         }
+                    }
                     }
                 }
 
