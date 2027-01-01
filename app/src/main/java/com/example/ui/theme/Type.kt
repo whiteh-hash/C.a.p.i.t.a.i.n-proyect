@@ -42,6 +42,13 @@ val PlayfairDisplayFamily = FontFamily(
     Font(R.font.playfair_display, FontWeight.Bold)
 )
 
+val LibreBaskervilleFamily = FontFamily(
+    Font(R.font.libre_baskerville, FontWeight.Normal),
+    Font(R.font.libre_baskerville, FontWeight.Medium),
+    Font(R.font.libre_baskerville, FontWeight.SemiBold),
+    Font(R.font.libre_baskerville, FontWeight.Bold)
+)
+
 val SyneFamily = FontFamily(
     Font(R.font.syne, FontWeight.Normal),
     Font(R.font.syne, FontWeight.Medium),

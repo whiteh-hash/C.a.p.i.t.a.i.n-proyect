@@ -27,7 +27,8 @@ data class WebResult(
     val url: String,
     val snippet: String,
     val engine: String,
-    val imageUrl: String = ""
+    val imageUrl: String = "",
+    val publishedAt: String = ""
 )
 
 data class ExtractedPage(
@@ -100,9 +101,11 @@ class WebScraperEngine(
             .onFailure { errors.add("rss:${it.message}") }
             .getOrNull()
         if (!news.isNullOrEmpty()) {
-            saveSearchCache(cacheKey, "news_rss", news)
+            onProgress(0.48f, "Obteniendo imágenes editoriales")
+            val enrichedNews = enrichMissingImages(cleanQuery, news)
+            saveSearchCache(cacheKey, "news_rss", enrichedNews)
             onProgress(0.65f, "Fuentes RSS obtenidas")
-            return@withContext SearchResponse(cleanQuery, news, "news_rss", false, "Respaldo RSS activo")
+            return@withContext SearchResponse(cleanQuery, enrichedNews, "news_rss", false, "Respaldo RSS activo")
         }
 
         onProgress(0.48f, "Consultando Wikipedia")
@@ -246,14 +249,22 @@ class WebScraperEngine(
         if (items.isNotEmpty()) {
             for (item in items) {
                 if (out.size >= maxItems) break
-                val title = item.selectFirst("title")?.text()?.trim().orEmpty()
+                val rawTitle = item.selectFirst("title")?.text()?.trim().orEmpty()
+                val sourceName = item.selectFirst("source")?.text()?.trim().orEmpty()
+                val cleanTitle = if (sourceName.isNotBlank() && rawTitle.endsWith(" - $sourceName")) {
+                    rawTitle.removeSuffix(" - $sourceName").trim()
+                } else {
+                    rawTitle
+                }
                 val link = item.selectFirst("link")?.text()?.trim().orEmpty()
                 val rawDesc = item.selectFirst("description")?.text().orEmpty()
                 val descDoc = Jsoup.parse(rawDesc)
                 val desc = descDoc.text().trim()
+                val pubDate = item.selectFirst("pubDate")?.text()?.trim().orEmpty()
                 val image = extractRssImageUrl(item, descDoc)
-                if (title.isNotBlank() && link.startsWith("https://")) {
-                    out.add(WebResult(title, link, desc.take(360), engine, image))
+                val itemEngine = sourceName.ifBlank { engine }
+                if (cleanTitle.isNotBlank() && link.startsWith("https://")) {
+                    out.add(WebResult(cleanTitle, link, desc.take(360), itemEngine, image, pubDate))
                 }
             }
             return out
@@ -266,9 +277,11 @@ class WebScraperEngine(
             val rawSummary = entry.selectFirst("summary")?.text() ?: entry.selectFirst("content")?.text().orEmpty()
             val summaryDoc = Jsoup.parse(rawSummary)
             val summary = summaryDoc.text().trim()
+            val pubDate = entry.selectFirst("published")?.text()?.trim()
+                ?: entry.selectFirst("updated")?.text()?.trim().orEmpty()
             val image = extractRssImageUrl(entry, summaryDoc)
             if (title.isNotBlank() && link.startsWith("https://")) {
-                out.add(WebResult(title, link, summary.take(360), engine, image))
+                out.add(WebResult(title, link, summary.take(360), engine, image, pubDate))
             }
         }
         return out
@@ -328,13 +341,16 @@ class WebScraperEngine(
     }
 
     private suspend fun enrichMissingImages(query: String, items: List<WebResult>): List<WebResult> {
-        val (enriched, wikiThumb) = coroutineScope {
-            val needAnyImage = items.isNotEmpty() && items.none { it.imageUrl.isNotBlank() }
-            val wikiDef = if (needAnyImage) {
+        val (enriched, wikiFallbackImages) = coroutineScope {
+            val missingCount = items.count { it.imageUrl.isBlank() }
+            val wikiDef = if (missingCount > 0) {
                 async {
-                    withTimeoutOrNull(IMAGE_PROBE_TIMEOUT_MS) {
-                        runCatching { searchWikipedia(query, 2).firstOrNull { it.imageUrl.isNotBlank() }?.imageUrl.orEmpty() }
-                            .getOrDefault("")
+                    withTimeoutOrNull(IMAGE_PROBE_TIMEOUT_MS + 900L) {
+                        runCatching {
+                            searchWikipedia(query, 4)
+                                .mapNotNull { it.imageUrl.takeIf { url -> url.startsWith("https://") } }
+                                .distinct()
+                        }.getOrDefault(emptyList())
                     }.orEmpty()
                 }
             } else null
@@ -344,24 +360,56 @@ class WebScraperEngine(
                     async { item }
                 } else {
                     async {
-                        val img = withTimeoutOrNull(IMAGE_PROBE_TIMEOUT_MS) {
-                            fetchQuickMetaImage(item.url)
-                        }.orEmpty()
-                        if (img.isNotBlank()) item.copy(imageUrl = img) else item
+                        val isGoogleNewsRedirect = item.url.contains("news.google.com/rss/")
+                        val img = if (!isGoogleNewsRedirect) {
+                            withTimeoutOrNull(IMAGE_PROBE_TIMEOUT_MS) {
+                                fetchQuickMetaImage(item.url)
+                            }.orEmpty()
+                        } else {
+                            ""
+                        }
+                        if (img.isNotBlank()) {
+                            item.copy(imageUrl = img)
+                        } else if (isGoogleNewsRedirect && idx < 4) {
+                            // Try a short editorial Wikipedia/Wikimedia image lookup for each headline.
+                            val topic = item.title.split(":", " - ", " | ").firstOrNull()?.take(48).orEmpty()
+                            val topicImg = if (topic.length >= 6) {
+                                withTimeoutOrNull(IMAGE_PROBE_TIMEOUT_MS) {
+                                    runCatching { searchWikipedia(topic, 2).firstOrNull { it.imageUrl.startsWith("https://") }?.imageUrl.orEmpty() }
+                                        .getOrDefault("")
+                                }.orEmpty()
+                            } else ""
+                            if (topicImg.isNotBlank()) item.copy(imageUrl = topicImg) else item
+                        } else {
+                            item
+                        }
                     }
                 }
             }
             val resolvedItems = itemDefs.awaitAll()
-            val resolvedWiki = if (resolvedItems.none { it.imageUrl.isNotBlank() }) wikiDef?.await().orEmpty() else {
-                wikiDef?.cancel()
-                ""
-            }
+            val resolvedWiki = wikiDef?.await().orEmpty()
             resolvedItems to resolvedWiki
         }
-        if (enriched.any { it.imageUrl.isNotBlank() } || wikiThumb.isBlank() || enriched.isEmpty()) {
+
+        if (wikiFallbackImages.isEmpty() || enriched.isEmpty()) {
             return enriched
         }
-        return enriched.mapIndexed { idx, item -> if (idx == 0) item.copy(imageUrl = wikiThumb) else item }
+        var wikiCursor = 0
+        val used = enriched.mapNotNull { it.imageUrl.takeIf { u -> u.isNotBlank() } }.toMutableSet()
+        return enriched.map { item ->
+            if (item.imageUrl.isNotBlank()) {
+                item
+            } else {
+                val candidate = wikiFallbackImages.firstOrNull { it !in used }
+                    ?: if (used.isEmpty()) wikiFallbackImages.getOrNull(wikiCursor++ % wikiFallbackImages.size) else null
+                if (candidate != null) {
+                    used.add(candidate)
+                    item.copy(imageUrl = candidate)
+                } else {
+                    item
+                }
+            }
+        }
     }
 
     private suspend fun fetchQuickMetaImage(url: String): String {
@@ -456,6 +504,7 @@ class WebScraperEngine(
                     .put("snippet", it.snippet)
                     .put("engine", it.engine)
                     .put("image_url", it.imageUrl)
+                    .put("published_at", it.publishedAt)
             )
         }
         repository.putCachedSearch(
@@ -494,7 +543,8 @@ class WebScraperEngine(
                         url = obj.optString("url"),
                         snippet = obj.optString("snippet"),
                         engine = obj.optString("engine"),
-                        imageUrl = obj.optString("image_url")
+                        imageUrl = obj.optString("image_url"),
+                        publishedAt = obj.optString("published_at")
                     )
                 )
             }

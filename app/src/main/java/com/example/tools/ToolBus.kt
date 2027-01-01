@@ -725,7 +725,15 @@ class ToolBus(
         val response = scraper.search(query, max, onProgress)
         val arr = JSONArray()
         response.results.forEach {
-            arr.put(JSONObject().put("title", it.title).put("url", it.url).put("snippet", it.snippet).put("engine", it.engine).put("image_url", it.imageUrl))
+            arr.put(
+                JSONObject()
+                    .put("title", it.title)
+                    .put("url", it.url)
+                    .put("snippet", it.snippet)
+                    .put("engine", it.engine)
+                    .put("image_url", it.imageUrl)
+                    .put("published_at", it.publishedAt)
+            )
         }
         val payload = JSONObject().put("query", response.query).put("engine", response.engineUsed).put("from_cache", response.fromCache).put("warning", response.warning ?: "").put("results", arr).toString()
         repository.appendAudit(actor, "web_search", "query=$query,max=$max", modelUsed, "SCRAPER_${response.engineUsed.uppercase()}", if (response.results.isNotEmpty()) "OK" else "EMPTY", "${response.results.size} resultados")

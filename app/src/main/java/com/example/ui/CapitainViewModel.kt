@@ -87,10 +87,12 @@ import com.example.ui.state.ReportDisplayMode
 import com.example.ui.state.ReportModeSelector
 import com.example.ui.state.ReportPanel
 import com.example.ui.state.ReportPanelKind
+import com.example.ui.state.ReportPresentationMode
 import com.example.ui.state.ReportSession
 import com.example.ui.theater.AgentExecStatus
 import com.example.ui.theater.AgentExecutionWindowState
 import com.example.ui.theater.ExecutionLayerStep
+import com.example.ui.theater.NewsEditorialHelpers
 import com.example.ui.theme.VoiceFontPreset
 import com.example.ui.windows.FloatingWindowState
 import com.example.ui.windows.InAppUrlResolver
@@ -996,7 +998,8 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
                                                     headline = src.title,
                                                     body = src.snippet.ifBlank { "Fuente localizada para verificación." },
                                                     referenceUrl = src.url,
-                                                    imageUrl = src.imageUrl
+                                                    imageUrl = src.imageUrl,
+                                                    publishedAt = src.publishedAt
                                                 )
                                             )
                                         }
@@ -1091,7 +1094,16 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
                     (reportPanels.isNotEmpty() && !GeoCatalog.isPersonalOrDeviceScopeQuery(input))
                 )
             if (openedReport && !reportConfiguredByModel) {
-                openGeneratedReport(input.take(46), "Síntesis estructurada con fuentes en vivo", finalText, activeModel, reportPanels)
+                val useGlobe = NewsEditorialHelpers.isStrictGeographicRequest(input)
+                openGeneratedReport(
+                    title = input.take(54),
+                    subtitle = if (useGlobe) "Informe geográfico con fuentes en vivo" else "Edición de noticias con fuentes e imágenes",
+                    summary = finalText,
+                    modelUsed = activeModel,
+                    extraPanels = reportPanels,
+                    godsEyeState = null,
+                    allowAutoGodsEye = useGlobe
+                )
             } else if (!openedReport && _uiState.value.streamingDraft.isBlank()) {
                 HumanTypingEngine.streamFastHuman(finalText) { draft ->
                     _uiState.value = _uiState.value.copy(streamingDraft = draft)
@@ -1142,13 +1154,31 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
             return
         }
         val panels = res.results.mapIndexed { idx, item ->
-            ReportPanel("direct_$idx", ReportPanelKind.SOURCE, item.engine, item.title, item.snippet.ifBlank { "Enlace recuperado." }, referenceUrl = item.url, imageUrl = item.imageUrl)
+            ReportPanel(
+                id = "direct_$idx",
+                kind = ReportPanelKind.SOURCE,
+                eyebrow = item.engine,
+                headline = item.title,
+                body = item.snippet.ifBlank { "Enlace recuperado." },
+                referenceUrl = item.url,
+                imageUrl = item.imageUrl,
+                publishedAt = item.publishedAt
+            )
         }
         val summary = "Recuperé ${res.results.size} fuentes reales mediante ${res.engineUsed}."
         repository.addEpisode(query, summary, res.engineUsed, res.results.map { it.title to it.url })
         cancelProgressNarration()
         applyDynamicMood()
-        openGeneratedReport(query.take(46), "Motor nativo: ${res.engineUsed}", summary, res.engineUsed, panels)
+        val useGlobe = NewsEditorialHelpers.isStrictGeographicRequest(query)
+        openGeneratedReport(
+            title = query.take(54),
+            subtitle = "Motor nativo: ${res.engineUsed}",
+            summary = summary,
+            modelUsed = res.engineUsed,
+            extraPanels = panels,
+            godsEyeState = null,
+            allowAutoGodsEye = useGlobe
+        )
         finishAura(AuraPhase.DONE, "Fuentes listas")
     }
 
@@ -2341,39 +2371,57 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
         modelUsed: String,
         extraPanels: List<ReportPanel>,
         godsEyeState: GodsEyeState? = null,
-        allowAutoGodsEye: Boolean = true
+        allowAutoGodsEye: Boolean = false
     ) {
         val leadImage = extraPanels.firstOrNull { it.imageUrl.startsWith("https://") }?.imageUrl.orEmpty()
+        val leadDate = extraPanels.firstOrNull { it.publishedAt.isNotBlank() }?.publishedAt.orEmpty()
+        val isSystemReport = modelUsed in setOf("native-env-report", "device-status") ||
+            title.equals("Estado operativo", ignoreCase = true) ||
+            title.equals("Reporte de entorno", ignoreCase = true)
         val combinedText = buildString {
             append(title).append(' ').append(subtitle).append(' ').append(summary)
             extraPanels.forEach { append(' ').append(it.headline).append(' ').append(it.body) }
         }
         val detectedZones = GeoCatalog.findAllRegionsInText(combinedText)
-        val resolvedGodsEye = godsEyeState ?: if (allowAutoGodsEye) {
-            val primaryRegion = detectedZones.firstOrNull() ?: GeoCatalog.GLOBAL
-            GodsEyeState(
-                active = true,
-                region = primaryRegion,
-                activeLayers = GeoCatalog.inferLayersFromText(combinedText),
-                isLoading = false,
-                use3DGlobe = true,
-                styleUrlName = GeoCatalog.inferStyleUrlName(title),
-                activeTargetLabel = primaryRegion.name,
-                targetRevision = 1,
-                zoomLevel = if (primaryRegion.code == "WORLD") GodsEyeZoomLevel.GLOBAL else GodsEyeZoomLevel.CONTEXT,
-                showExternalHud = false,
-                lockedRegionCode = primaryRegion.code.takeIf { it != "WORLD" }
-            )
-        } else {
-            null
+        val presentationMode = NewsEditorialHelpers.resolvePresentationMode(
+            queryOrTitle = title,
+            panels = extraPanels,
+            explicitGodsEye = godsEyeState?.active == true || allowAutoGodsEye,
+            isSystemOrPersonal = isSystemReport
+        )
+        val resolvedGodsEye = when {
+            presentationMode != ReportPresentationMode.GEO_GODSEYE -> null
+            godsEyeState != null && godsEyeState.active -> godsEyeState
+            else -> {
+                val primaryRegion = detectedZones.firstOrNull() ?: GeoCatalog.GLOBAL
+                GodsEyeState(
+                    active = true,
+                    region = primaryRegion,
+                    activeLayers = GeoCatalog.inferLayersFromText(combinedText),
+                    isLoading = false,
+                    use3DGlobe = true,
+                    styleUrlName = GeoCatalog.inferStyleUrlName(title),
+                    activeTargetLabel = primaryRegion.name,
+                    targetRevision = 1,
+                    zoomLevel = if (primaryRegion.code == "WORLD") GodsEyeZoomLevel.GLOBAL else GodsEyeZoomLevel.CONTEXT,
+                    showExternalHud = false,
+                    lockedRegionCode = primaryRegion.code.takeIf { it != "WORLD" }
+                )
+            }
+        }
+        val coverEyebrow = when (presentationMode) {
+            ReportPresentationMode.GEO_GODSEYE -> "God's Eye Cine"
+            ReportPresentationMode.NEWS_EDITORIAL -> "Edición de Noticias"
+            ReportPresentationMode.STANDARD -> "Informe"
         }
         val cover = ReportPanel(
-            "cover_${System.currentTimeMillis()}",
-            ReportPanelKind.COVER,
-            if (resolvedGodsEye != null) "God's Eye Cine" else "Informe Cine",
-            title,
-            summary,
-            imageUrl = leadImage
+            id = "cover_${System.currentTimeMillis()}",
+            kind = ReportPanelKind.COVER,
+            eyebrow = coverEyebrow,
+            headline = title,
+            body = summary,
+            imageUrl = leadImage,
+            publishedAt = leadDate
         )
         val panels = listOf(cover) + extraPanels
         val sensitiveHint = listOf("banco", "cuenta", "saldo", "tarjeta", "contraseña").any {
@@ -2391,7 +2439,8 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
             isPlaying = true,
             godsEyeState = resolvedGodsEye,
             fullscreenImmersive = true,
-            zoneQueue = detectedZones
+            zoneQueue = if (presentationMode == ReportPresentationMode.GEO_GODSEYE) detectedZones else emptyList(),
+            presentationMode = presentationMode
         )
         _uiState.value = _uiState.value.copy(
             activeReport = session,
@@ -2618,7 +2667,12 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
             lockedRegionCode = region.code.takeIf { it != "WORLD" }
         )
         val currentReport = _uiState.value.activeReport ?: return
-        _uiState.value = _uiState.value.copy(activeReport = currentReport.copy(godsEyeState = initial))
+        _uiState.value = _uiState.value.copy(
+            activeReport = currentReport.copy(
+                godsEyeState = initial,
+                presentationMode = ReportPresentationMode.GEO_GODSEYE
+            )
+        )
         viewModelScope.launch {
             val bundle = godsEyeEngine.fetchLayers(region, layers, forceRefresh = false)
             val updated = initial.copy(
@@ -3037,7 +3091,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
                 modelUsed = "openjarvis-brief",
                 extraPanels = panels,
                 godsEyeState = null,
-                allowAutoGodsEye = true
+                allowAutoGodsEye = false
             )
         }
     }
@@ -3088,7 +3142,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
         )
         runDirectScrapeBriefing(query)
         val region = GeoCatalog.findRegionInText(query)
-        if (region != null) {
+        if (region != null && NewsEditorialHelpers.isStrictGeographicRequest(query)) {
             openGodsEye(region, GeoCatalog.inferLayersFromText(query), GeoCatalog.inferStyleUrlName(query))
         }
     }
@@ -3737,7 +3791,8 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
                                 headline = pTitle.ifBlank { "Sección ${i + 1}" },
                                 body = pBody,
                                 referenceUrl = obj.optString("url"),
-                                imageUrl = obj.optString("image_url")
+                                imageUrl = obj.optString("image_url"),
+                                publishedAt = obj.optString("published_at")
                             )
                         )
                     }
@@ -3752,14 +3807,16 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
                     if (idx >= 0) idx else Int.MAX_VALUE
                 }
             }
+            val wantsGlobe = autoOpenGlobe && NewsEditorialHelpers.isStrictGeographicRequest(title) ||
+                autoOpenGlobe && GeoCatalog.isExplicitGodsEyeRequest(title)
             openGeneratedReport(
                 title = title,
                 subtitle = subtitle.ifBlank { "Redactado y ordenado por el modelo" },
                 summary = summary,
                 modelUsed = _uiState.value.activeModel,
                 extraPanels = orderedPanels,
-                godsEyeState = currentGodsEyeState(),
-                allowAutoGodsEye = autoOpenGlobe
+                godsEyeState = if (autoOpenGlobe) currentGodsEyeState() else null,
+                allowAutoGodsEye = autoOpenGlobe || wantsGlobe
             )
             Result.success("Informe '$title' mostrado con ${orderedPanels.size} sección(es) en el orden elegido.")
         }

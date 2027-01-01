@@ -91,6 +91,7 @@ import com.example.godseye.GodsEyeStage16x9
 import com.example.ui.state.ReportDisplayMode
 import com.example.ui.state.ReportPanel
 import com.example.ui.state.ReportPanelKind
+import com.example.ui.state.ReportPresentationMode
 import com.example.ui.state.ReportSession
 import com.example.ui.theme.ArtisticTypographyEngine
 import com.example.ui.theme.CyanDeepContainer
@@ -145,7 +146,9 @@ fun ReportTheaterScreen(
     }
 
     val activeGodsEye = session.godsEyeState
-    if (activeGodsEye != null && activeGodsEye.active && session.fullscreenImmersive && !session.plainTextMode) {
+    val isGeographicSession = session.presentationMode == ReportPresentationMode.GEO_GODSEYE &&
+        activeGodsEye != null && activeGodsEye.active
+    if (isGeographicSession && session.fullscreenImmersive && !session.plainTextMode) {
         FullscreenGodsEyeOverlay(
             session = session,
             godsEye = activeGodsEye,
@@ -171,6 +174,21 @@ fun ReportTheaterScreen(
             onFollowSatellite = onGodsEyeFollowSatellite,
             onShowFlightsTraffic = onGodsEyeShowFlightsTraffic,
             onExitSpecialMode = onGodsEyeExitSpecialMode,
+            modifier = modifier
+        )
+        return
+    }
+
+    if (session.presentationMode == ReportPresentationMode.NEWS_EDITORIAL && !session.plainTextMode) {
+        NewsEditorialSlideshow(
+            session = session,
+            activeSpokenSegment = activeSpokenSegment,
+            onSelectIndex = onSelectIndex,
+            onRepeat = onRepeat,
+            onTogglePlainText = onTogglePlainText,
+            onOpenUrlInWindow = onOpenUrlInWindow,
+            onSave = onSave,
+            onClose = onClose,
             modifier = modifier
         )
         return

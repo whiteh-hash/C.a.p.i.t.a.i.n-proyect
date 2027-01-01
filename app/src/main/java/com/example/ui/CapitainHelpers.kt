@@ -47,7 +47,8 @@ object CapitainHelpers {
                             url = url,
                             snippet = obj.optString("snippet"),
                             engine = obj.optString("engine"),
-                            imageUrl = obj.optString("image_url")
+                            imageUrl = obj.optString("image_url"),
+                            publishedAt = obj.optString("published_at")
                         )
                     )
                 }

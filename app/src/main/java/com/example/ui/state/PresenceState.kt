@@ -26,6 +26,15 @@ enum class ReportDisplayMode {
     THEATER
 }
 
+enum class ReportPresentationMode {
+    /** Dedicated exclusively to geographic, spatial, radar, hazard, or explicit God's Eye reports. */
+    GEO_GODSEYE,
+    /** Dedicated to news and current-events briefings with archival photography and editorial typography. */
+    NEWS_EDITORIAL,
+    /** Standard device, personal, or diagnostic report layout. */
+    STANDARD
+}
+
 enum class ReportPanelKind {
     COVER,
     SUMMARY,
@@ -42,7 +51,8 @@ data class ReportPanel(
     val body: String,
     val referenceUrl: String = "",
     val metricValue: String = "",
-    val imageUrl: String = ""
+    val imageUrl: String = "",
+    val publishedAt: String = ""
 )
 
 data class ReportSession(
@@ -59,7 +69,8 @@ data class ReportSession(
     val plainTextMode: Boolean = false,
     val godsEyeState: GodsEyeState? = null,
     val fullscreenImmersive: Boolean = true,
-    val zoneQueue: List<GeoRegion> = emptyList()
+    val zoneQueue: List<GeoRegion> = emptyList(),
+    val presentationMode: ReportPresentationMode = ReportPresentationMode.STANDARD
 ) {
     val activePanel: ReportPanel? get() = panels.getOrNull(activeIndex)
 }

@@ -579,14 +579,14 @@ object ToolSchemas {
         array.put(
             toolSchema(
                 name = "configure_report_order",
-                description = "Define y muestra el informe visual/dossier eligiendo el título, resumen y orden exacto de secciones.",
+                description = "Define y muestra el informe visual/dossier. Usa el slideshow editorial con imágenes para noticias/actualidad y reserva auto_open_globe=true EXCLUSIVAMENTE para informes geográficos, mapas, radar, sismos, vuelos o satélites.",
                 properties = JSONObject()
                     .put("title", propString("Título del informe redactado por el modelo"))
                     .put("subtitle", propString("Subtítulo factual breve"))
                     .put("summary", propString("Resumen ejecutivo redactado por el modelo"))
                     .put("section_order", propString("Orden de secciones separado por comas (ej. resumen, sismos, vuelos, clima, noticias, sistema)"))
-                    .put("panels_json", propString("Array JSON opcional de paneles: [{\"title\":\"...\",\"body\":\"...\",\"source\":\"...\"}]"))
-                    .put("auto_open_globe", propBool("true para abrir también la vista del globo 3D")),
+                    .put("panels_json", propString("Array JSON opcional de paneles: [{\"title\":\"...\",\"body\":\"...\",\"source\":\"...\",\"image_url\":\"...\",\"published_at\":\"...\"}]"))
+                    .put("auto_open_globe", propBool("true ÚNICAMENTE para informes geográficos o espaciales; false para noticias o actualidad")),
                 required = listOf("title", "summary")
             )
         )
