@@ -48,6 +48,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.example.brain.KeyUsageInfo
 import com.example.brain.OpenJarvisTelemetrySnapshot
+import com.example.brain.ModelProvider
 import com.example.brain.OpenRouterClient
 import com.example.brain.OpenRouterPoolSnapshot
 import com.example.security.CapitainAccentTheme
@@ -100,6 +101,7 @@ data class SystemSettingsSnapshot(
     val defaultCity: String = "",
     val githubRepo: String = "",
     val preferredModel: String = "",
+    val modelProvider: ModelProvider = ModelProvider.OPENROUTER,
     val voiceFontPreset: VoiceFontPreset = VoiceFontPreset.MIXED_ARTISTIC,
     val kokoroEnabled: Boolean = true,
     val kokoroVoiceId: String = KokoroConfig.DEFAULT_VOICE_ID,
@@ -636,29 +638,75 @@ fun SystemHubScreen(
             }
 
             item {
-                SettingsSection("CEREBRO OPENROUTER Y PRIVACIDAD") {
+                SettingsSection("CEREBRO Y PRIVACIDAD") {
                     ToggleRow("Modo estricto solo local (bloquea nube)", settings.strictLocalOnly) {
                         onUpdateSettings(settings.copy(strictLocalOnly = it))
                     }
-                    Text("Modelo preferido", style = MaterialTheme.typography.labelSmall, color = CyanPresence)
+                    Text("Proveedor de modelo", style = MaterialTheme.typography.labelSmall, color = CyanPresence)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        item {
+                        items(ModelProvider.entries) { provider ->
                             FilterChip(
-                                selected = settings.preferredModel.isBlank(),
-                                onClick = { onUpdateSettings(settings.copy(preferredModel = "")) },
-                                label = { Text("Auto failover") }
-                            )
-                        }
-                        items(OpenRouterClient.TOOL_MODEL_FAILOVER_POOL) { model ->
-                            FilterChip(
-                                selected = settings.preferredModel == model,
-                                onClick = { onUpdateSettings(settings.copy(preferredModel = model)) },
-                                label = { Text(model.substringAfterLast("/").take(18)) }
+                                selected = settings.modelProvider == provider,
+                                onClick = { onUpdateSettings(settings.copy(modelProvider = provider)) },
+                                label = { Text(provider.label) }
                             )
                         }
                     }
+                    Text(
+                        text = settings.modelProvider.note,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("Modelo", style = MaterialTheme.typography.labelSmall, color = CyanPresence)
+                    if (settings.modelProvider.isOpenRouter) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item {
+                                FilterChip(
+                                    selected = settings.preferredModel.isBlank(),
+                                    onClick = { onUpdateSettings(settings.copy(preferredModel = "")) },
+                                    label = { Text("Auto failover") }
+                                )
+                            }
+                            items(OpenRouterClient.TOOL_MODEL_FAILOVER_POOL) { model ->
+                                FilterChip(
+                                    selected = settings.preferredModel == model,
+                                    onClick = { onUpdateSettings(settings.copy(preferredModel = model)) },
+                                    label = { Text(model.substringAfterLast("/").take(18)) }
+                                )
+                            }
+                        }
+                    } else {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(settings.modelProvider.suggestedModels) { model ->
+                                FilterChip(
+                                    selected = settings.preferredModel == model,
+                                    onClick = { onUpdateSettings(settings.copy(preferredModel = model)) },
+                                    label = { Text(model.take(24)) }
+                                )
+                            }
+                        }
+                    }
+                    var modelDraft by remember(settings.preferredModel) { mutableStateOf(settings.preferredModel) }
+                    OutlinedTextField(
+                        value = modelDraft,
+                        onValueChange = { modelDraft = it },
+                        singleLine = true,
+                        label = {
+                            Text(
+                                if (settings.modelProvider.isOpenRouter) "ID de modelo (vacío = automático)"
+                                else "ID de modelo (vacío = ${settings.modelProvider.defaultModel})"
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedButton(
+                        onClick = { onUpdateSettings(settings.copy(preferredModel = modelDraft.trim())) },
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Text("Guardar modelo", maxLines = 1)
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(onClick = { onProbeLatency(settings.preferredModel.ifBlank { OpenRouterClient.TOOL_MODEL_FAILOVER_POOL.first() }) }, modifier = Modifier.weight(1f).height(48.dp)) {
+                        OutlinedButton(onClick = { onProbeLatency(settings.preferredModel.ifBlank { settings.modelProvider.defaultModel }) }, modifier = Modifier.weight(1f).height(48.dp)) {
                             Icon(Icons.Outlined.Speed, contentDescription = null, modifier = Modifier.size(16.dp), tint = CyanPresence)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Probar latencia", maxLines = 1)

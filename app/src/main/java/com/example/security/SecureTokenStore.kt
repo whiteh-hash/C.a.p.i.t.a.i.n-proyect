@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.example.brain.ModelProvider
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -55,6 +56,49 @@ class SecureTokenStore(context: Context) {
         val token = getToken() ?: return ""
         if (token.length <= 12) return "••••••••"
         return "${token.take(8)}••••${token.takeLast(4)}"
+    }
+
+    /** Proveedor de modelo elegido por el usuario (OpenRouter por defecto). */
+    fun getActiveProvider(): ModelProvider = ModelProvider.fromId(prefs.getString(KEY_ACTIVE_PROVIDER, null))
+
+    fun setActiveProvider(provider: ModelProvider) {
+        prefs.edit().putString(KEY_ACTIVE_PROVIDER, provider.id).apply()
+    }
+
+    /** Clave guardada para un proveedor. OpenRouter usa el almacén histórico `token_*`. */
+    fun getProviderKey(provider: ModelProvider): String? =
+        if (provider.isOpenRouter) getToken()
+        else decryptFromStore(providerDataKey(provider), providerIvKey(provider))
+
+    fun hasProviderKey(provider: ModelProvider): Boolean =
+        if (provider.isOpenRouter) hasToken()
+        else prefs.contains(providerDataKey(provider)) && prefs.contains(providerIvKey(provider))
+
+    fun saveProviderKey(provider: ModelProvider, rawKey: String) {
+        if (provider.isOpenRouter) {
+            saveToken(rawKey)
+            return
+        }
+        encryptAndStore(providerDataKey(provider), providerIvKey(provider), rawKey.trim())
+        prefs.edit().putLong(KEY_UPDATED_AT, System.currentTimeMillis()).apply()
+    }
+
+    fun clearProviderKey(provider: ModelProvider) {
+        if (provider.isOpenRouter) {
+            clearToken()
+            return
+        }
+        prefs.edit().remove(providerDataKey(provider)).remove(providerIvKey(provider)).apply()
+    }
+
+    fun getActiveKey(): String? = getProviderKey(getActiveProvider())
+
+    fun hasActiveKey(): Boolean = hasProviderKey(getActiveProvider())
+
+    fun maskedActiveKeyPreview(): String {
+        val key = getActiveKey() ?: return ""
+        if (key.length <= 12) return "••••••••"
+        return "${key.take(8)}••••${key.takeLast(4)}"
     }
 
     fun saveValidationMeta(modelId: String, latencyMs: Long) {
@@ -299,6 +343,9 @@ class SecureTokenStore(context: Context) {
         return SecretKeySpec(encoded, KeyProperties.KEY_ALGORITHM_AES)
     }
 
+    private fun providerDataKey(provider: ModelProvider) = "key_${provider.id}_data"
+    private fun providerIvKey(provider: ModelProvider) = "key_${provider.id}_iv"
+
     private fun encryptAndStore(dataKey: String, ivKey: String, value: String) {
         if (value.isEmpty()) {
             prefs.edit().remove(dataKey).remove(ivKey).apply()
@@ -374,6 +421,7 @@ class SecureTokenStore(context: Context) {
         private const val PREFS_NAME = "capitain_secure_store"
         private const val KEY_TOKEN_DATA = "token_data"
         private const val KEY_TOKEN_IV = "token_iv"
+        private const val KEY_ACTIVE_PROVIDER = "active_provider"
         private const val KEY_UPDATED_AT = "updated_at"
         private const val KEY_ACTIVE_MODEL = "active_model"
         private const val KEY_PREFERRED_MODEL = "preferred_model"

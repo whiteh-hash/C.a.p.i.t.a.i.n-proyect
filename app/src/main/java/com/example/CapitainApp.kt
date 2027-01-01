@@ -45,7 +45,7 @@ class CapitainApp : Application() {
     val shizukuGateway: ShizukuGateway by lazy { ShizukuGateway(this) }
     val shellEngine: WorkspaceShellEngine by lazy { WorkspaceShellEngine(this, shizukuGateway) }
     val scraperEngine: WebScraperEngine by lazy { WebScraperEngine(this, repository) }
-    val openRouterClient: OpenRouterClient by lazy { OpenRouterClient() }
+    val openRouterClient: OpenRouterClient by lazy { OpenRouterClient { tokenStore.getActiveProvider() } }
     val shodanEngine: ShodanEngine by lazy { ShodanEngine { tokenStore.getShodanApiKey() } }
     val godsEyeEngine: GodsEyeDataEngine by lazy {
         GodsEyeDataEngine(File(cacheDir, "spatial_cache")) { region ->

@@ -109,7 +109,10 @@ private class ModelHealthRecord {
     }
 }
 
-class OpenRouterClient {
+class OpenRouterClient(
+    /** Proveedor activo elegido por el usuario; se consulta en cada llamada. */
+    private val activeProvider: () -> ModelProvider = { ModelProvider.OPENROUTER }
+) {
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -137,6 +140,7 @@ class OpenRouterClient {
 
     suspend fun refreshFreeCatalogIfNeeded(token: String = "", force: Boolean = false): OpenRouterPoolSnapshot =
         withContext(Dispatchers.IO) {
+            if (!activeProvider().isOpenRouter) return@withContext getPoolSnapshot()
             val now = System.currentTimeMillis()
             val stale = now - catalogLastFetchMs > CATALOG_TTL_MS
             if (force || stale) {
@@ -258,17 +262,24 @@ class OpenRouterClient {
 
     fun getDiscoveredFreeModelIds(): List<String> = cachedCatalog.map { it.id }
 
-    suspend fun validateToken(token: String): TokenValidationResult = withContext(Dispatchers.IO) {
+    suspend fun validateToken(
+        token: String,
+        provider: ModelProvider = activeProvider()
+    ): TokenValidationResult = withContext(Dispatchers.IO) {
         val trimmed = token.trim()
         if (trimmed.length < 16) {
             return@withContext TokenValidationResult(false, "", 0L, "Token demasiado corto")
         }
         val start = System.currentTimeMillis()
         val request = Request.Builder()
-            .url(AUTH_KEY_URL)
+            .url(if (provider.isOpenRouter) AUTH_KEY_URL else provider.modelsUrl)
             .header("Authorization", "Bearer $trimmed")
-            .header("HTTP-Referer", APP_REFERER)
-            .header("X-Title", APP_TITLE)
+            .apply {
+                if (provider.isOpenRouter) {
+                    header("HTTP-Referer", APP_REFERER)
+                    header("X-Title", APP_TITLE)
+                }
+            }
             .get()
             .build()
         runCatching {
@@ -276,17 +287,18 @@ class OpenRouterClient {
                 val latency = System.currentTimeMillis() - start
                 val body = response.body?.string().orEmpty()
                 if (response.isSuccessful) {
-                    val label = runCatching {
-                        JSONObject(body).optJSONObject("data")?.optString("label").orEmpty()
-                    }.getOrDefault("")
-                    refreshFreeCatalogIfNeeded(trimmed, force = false)
+                    val label = if (provider.isOpenRouter) {
+                        runCatching { JSONObject(body).optJSONObject("data")?.optString("label").orEmpty() }
+                            .getOrDefault("")
+                    } else ""
+                    if (provider.isOpenRouter) refreshFreeCatalogIfNeeded(trimmed, force = false)
                     return@withContext TokenValidationResult(
                         valid = true,
-                        label = label.ifBlank { "OpenRouter conectado" },
+                        label = label.ifBlank { "${provider.label} conectado" },
                         latencyMs = latency
                     )
                 }
-                val message = extractErrorMessage(body, response.code)
+                val message = extractErrorMessage(body, response.code, provider.label)
                 TokenValidationResult(false, "", latency, message)
             }
         }.getOrElse { error ->
@@ -295,6 +307,9 @@ class OpenRouterClient {
     }
 
     suspend fun fetchKeyUsage(token: String): Result<KeyUsageInfo> = withContext(Dispatchers.IO) {
+        if (!activeProvider().isOpenRouter) {
+            return@withContext Result.failure(IllegalStateException("La cuota solo se consulta en OpenRouter"))
+        }
         val start = System.currentTimeMillis()
         val request = Request.Builder()
             .url(AUTH_KEY_URL)
@@ -445,11 +460,15 @@ class OpenRouterClient {
                 .put("max_tokens", 75)
                 .put("temperature", 0.35)
             val request = Request.Builder()
-                .url(CHAT_COMPLETIONS_URL)
+                .url(activeProvider().chatUrl)
                 .header("Authorization", "Bearer $cleanToken")
                 .header("Content-Type", "application/json")
-                .header("HTTP-Referer", APP_REFERER)
-                .header("X-Title", APP_TITLE)
+                .apply {
+                if (activeProvider().isOpenRouter) {
+                        header("HTTP-Referer", APP_REFERER)
+                        header("X-Title", APP_TITLE)
+                    }
+                }
                 .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
                 .build()
             val text = runCatching {
@@ -484,6 +503,11 @@ class OpenRouterClient {
         preferredModel: String,
         estimatedToolTokens: Int = 0
     ): List<String> {
+        val provider = activeProvider()
+        if (!provider.isOpenRouter) {
+            // Proveedores sin catálogo: se usa el modelo elegido (o el de su defecto).
+            return listOf(preferredModel.trim().ifBlank { provider.defaultModel })
+        }
         val now = System.currentTimeMillis()
         val capabilityMatching = cachedCatalog.filter { entry ->
             val toolsOk = !requireTools || (healthOf(entry.id).supportsToolsOverride ?: entry.supportsTools)
@@ -546,7 +570,7 @@ class OpenRouterClient {
         onStreamDelta: (String) -> Unit
     ): OpenRouterOutcome {
         var lastCode = 0
-        var lastMessage = "Sin respuesta de modelos gratuitos en OpenRouter"
+        var lastMessage = "Sin respuesta de ${activeProvider().label}"
         var attempts = 0
         val needsTools = tools != null && tools.length() > 0
 
@@ -586,13 +610,13 @@ class OpenRouterClient {
                     if (outcome.code == 401) {
                         OpenJarvisEventBus.emit(
                             subsystem = EventSubsystem.OPENROUTER,
-                            title = "Clave OpenRouter inválida (401)",
+                            title = "Clave ${activeProvider().label} inválida (401)",
                             detail = outcome.message,
                             severity = EventSeverity.ERROR
                         )
                         return OpenRouterOutcome.Failure(
                             code = 401,
-                            message = "Tu token de OpenRouter no es válido o fue revocado. Actualízalo en Ajustes.",
+                            message = "Tu clave de ${activeProvider().label} no es válida o fue revocada. Actualízala en Token.",
                             isTokenInvalid = true
                         )
                     }
@@ -695,11 +719,15 @@ class OpenRouterClient {
         }
 
         val request = Request.Builder()
-            .url(CHAT_COMPLETIONS_URL)
+            .url(activeProvider().chatUrl)
             .header("Authorization", "Bearer ${token.trim()}")
             .header("Content-Type", "application/json")
-            .header("HTTP-Referer", APP_REFERER)
-            .header("X-Title", APP_TITLE)
+            .apply {
+            if (activeProvider().isOpenRouter) {
+                    header("HTTP-Referer", APP_REFERER)
+                    header("X-Title", APP_TITLE)
+                }
+            }
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
@@ -822,12 +850,12 @@ class OpenRouterClient {
         return clean
     }
 
-    private fun extractErrorMessage(body: String, code: Int): String {
+    private fun extractErrorMessage(body: String, code: Int, providerLabel: String = activeProvider().label): String {
         val parsed = runCatching {
             val err = JSONObject(body).optJSONObject("error")
             if (err == null || err.isNull("message")) "" else err.optString("message", "")
         }.getOrDefault("")
-        return sanitizeModelText(parsed) ?: "HTTP $code en OpenRouter"
+        return sanitizeModelText(parsed) ?: "HTTP $code en $providerLabel"
     }
 
     private class MutableToolBuilder(
@@ -839,7 +867,6 @@ class OpenRouterClient {
     companion object {
         private const val AUTH_KEY_URL = "https://openrouter.ai/api/v1/auth/key"
         private const val MODELS_URL = "https://openrouter.ai/api/v1/models"
-        private const val CHAT_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions"
         private const val APP_REFERER = "https://capitain.local"
         private const val APP_TITLE = "C.A.P.I.T.A.I.N."
         private const val CATALOG_TTL_MS = 6 * 60 * 60_000L

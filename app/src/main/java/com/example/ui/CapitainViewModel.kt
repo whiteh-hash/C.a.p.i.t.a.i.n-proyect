@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.CapitainApp
+import com.example.brain.ModelProvider
 import com.example.brain.ActionLatencyTracker
 import com.example.brain.CapitainMood
 import com.example.brain.CloseScope
@@ -203,8 +204,8 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
     private val _uiState = MutableStateFlow(
         CapitainUiState(
             onboarded = tokenStore.isOnboardingCompleted(),
-            hasToken = tokenStore.hasToken(),
-            maskedToken = tokenStore.maskedTokenPreview(),
+            hasToken = tokenStore.hasActiveKey(),
+            maskedToken = tokenStore.maskedActiveKeyPreview(),
             activeModel = tokenStore.getActiveModel(),
             lastLatencyMs = tokenStore.getLastLatencyMs(),
             callCount = tokenStore.getCallCount(),
@@ -328,7 +329,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
             }
         }
         viewModelScope.launch {
-            val savedToken = tokenStore.getToken().orEmpty()
+            val savedToken = tokenStore.getActiveKey().orEmpty()
             val pool = openRouter.refreshFreeCatalogIfNeeded(savedToken, force = false)
             _uiState.value = _uiState.value.copy(openRouterPool = pool)
         }
@@ -353,6 +354,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
         defaultCity = tokenStore.getDefaultCity(),
         githubRepo = tokenStore.getGithubRepo(),
         preferredModel = tokenStore.getPreferredModelOverride(),
+        modelProvider = tokenStore.getActiveProvider(),
         voiceFontPreset = VoiceFontPreset.fromId(tokenStore.getVoiceFontPreset()),
         kokoroEnabled = tokenStore.isKokoroEnabled(),
         kokoroVoiceId = tokenStore.getKokoroVoiceId(),
@@ -365,7 +367,24 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
         shodanQueryFilter = tokenStore.getShodanQueryFilter()
     )
 
-    fun updateSettings(updated: SystemSettingsSnapshot) {
+    fun updateSettings(requested: SystemSettingsSnapshot) {
+        val currentProvider = tokenStore.getActiveProvider()
+        val updated = when {
+            requested.modelProvider == currentProvider -> requested
+            tokenStore.hasProviderKey(requested.modelProvider) -> {
+                tokenStore.setActiveProvider(requested.modelProvider)
+                requested.copy(preferredModel = "")
+            }
+            else -> {
+                _uiState.value = _uiState.value.copy(
+                    statusMessage = "No hay clave para ${requested.modelProvider.label}. Guárdala en Token primero."
+                )
+                requested.copy(
+                    modelProvider = currentProvider,
+                    preferredModel = tokenStore.getPreferredModelOverride()
+                )
+            }
+        }
         tokenStore.setSelectedVoiceName(updated.selectedVoiceName)
         tokenStore.setSpeechRate(updated.speechRate)
         tokenStore.setSpeechPitch(updated.speechPitch)
@@ -584,30 +603,41 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
         _uiState.value = _uiState.value.copy(showTokenModal = show, tokenError = null)
     }
 
-    fun validateAndSaveToken(rawToken: String) {
+    fun hasKeyFor(provider: ModelProvider): Boolean = tokenStore.hasProviderKey(provider)
+
+    /** Valida la clave contra [provider], la guarda cifrada y deja ese proveedor activo. */
+    fun validateAndSaveToken(rawToken: String, provider: ModelProvider = tokenStore.getActiveProvider()) {
         val clean = rawToken.trim()
         if (clean.length < 16) {
-            _uiState.value = _uiState.value.copy(tokenError = "El token debe contener al menos 16 caracteres.")
+            _uiState.value = _uiState.value.copy(tokenError = "La clave debe contener al menos 16 caracteres.")
             return
         }
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(validatingToken = true, tokenError = null)
-            val result = openRouter.validateToken(clean)
+            val result = openRouter.validateToken(clean, provider)
             if (result.valid) {
-                tokenStore.saveToken(clean)
+                val previous = tokenStore.getActiveProvider()
+                tokenStore.saveProviderKey(provider, clean)
+                tokenStore.setActiveProvider(provider)
+                if (previous != provider) tokenStore.setPreferredModelOverride("")
                 tokenStore.saveValidationMeta(tokenStore.getActiveModel(), result.latencyMs)
                 tokenStore.setOnboardingCompleted(true)
-                repository.appendAudit("UI", "token_validate", "provider=openrouter", tokenStore.getActiveModel(), "HTTPS", "OK", "${result.label} (${result.latencyMs} ms)")
+                repository.appendAudit("UI", "token_validate", "provider=${provider.id}", tokenStore.getActiveModel(), "HTTPS", "OK", "${result.label} (${result.latencyMs} ms)")
+                val current = _uiState.value.settings
                 _uiState.value = _uiState.value.copy(
                     validatingToken = false,
                     onboarded = true,
                     hasToken = true,
-                    maskedToken = tokenStore.maskedTokenPreview(),
+                    maskedToken = tokenStore.maskedActiveKeyPreview(),
                     lastLatencyMs = result.latencyMs,
                     callCount = tokenStore.getCallCount(),
                     showTokenModal = false,
                     tokenError = null,
-                    statusMessage = "OpenRouter validado (${result.latencyMs} ms)"
+                    settings = current.copy(
+                        modelProvider = provider,
+                        preferredModel = if (previous != provider) "" else current.preferredModel
+                    ),
+                    statusMessage = "${provider.label} validado (${result.latencyMs} ms)"
                 )
             } else {
                 _uiState.value = _uiState.value.copy(validatingToken = false, tokenError = result.error ?: "No se pudo validar el token.")
@@ -624,17 +654,18 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun clearToken() {
-        tokenStore.clearToken()
+        val provider = tokenStore.getActiveProvider()
+        tokenStore.clearProviderKey(provider)
         viewModelScope.launch {
-            repository.appendAudit("UI", "token_clear", "provider=openrouter", "local", "KEYSTORE", "OK", "Token eliminado")
+            repository.appendAudit("UI", "token_clear", "provider=${provider.id}", "local", "KEYSTORE", "OK", "Clave eliminada")
         }
         _uiState.value = _uiState.value.copy(
-            hasToken = false,
-            maskedToken = "",
+            hasToken = tokenStore.hasActiveKey(),
+            maskedToken = tokenStore.maskedActiveKeyPreview(),
             lastLatencyMs = 0L,
             callCount = 0L,
             showTokenModal = false,
-            statusMessage = "Token eliminado del dispositivo."
+            statusMessage = "Clave de ${provider.label} eliminada del dispositivo."
         )
     }
 
@@ -804,7 +835,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
                 return@launch
             }
 
-            val token = tokenStore.getToken()
+            val token = tokenStore.getActiveKey()
             if (token.isNullOrBlank()) {
                 val msg = "Sin modelo configurado: añade tu token de OpenRouter en Ajustes. No invento respuestas sin modelo."
                 repository.addEpisode(input, msg, "no-model")
@@ -1411,7 +1442,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun analyzeVisionImageUri(uri: Uri) {
-        val token = tokenStore.getToken()
+        val token = tokenStore.getActiveKey()
         if (_uiState.value.settings.strictLocalOnly || token.isNullOrBlank()) {
             _uiState.value = _uiState.value.copy(statusMessage = "Configura tu token de OpenRouter y desactiva el modo solo local para analizar fotos.")
             return
@@ -1747,7 +1778,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
 
     private suspend fun tryGenerateScriptWithAi(prompt: String): String? {
         if (_uiState.value.settings.strictLocalOnly) return null
-        val token = tokenStore.getToken() ?: return null
+        val token = tokenStore.getActiveKey() ?: return null
         if (token.isBlank()) return null
         val sysMsg = """
             Eres el generador de scripts bash de C.A.P.I.T.A.I.N. (Ubuntu 24.04 userland integrado en Android).
@@ -2245,7 +2276,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun probeModelLatency(model: String) {
-        val token = tokenStore.getToken() ?: run {
+        val token = tokenStore.getActiveKey() ?: run {
             _uiState.value = _uiState.value.copy(modelLatencyText = "Sin token de OpenRouter.")
             return
         }
@@ -2259,7 +2290,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun fetchKeyUsage() {
-        val token = tokenStore.getToken() ?: run {
+        val token = tokenStore.getActiveKey() ?: run {
             _uiState.value = _uiState.value.copy(statusMessage = "Sin token de OpenRouter.")
             return
         }
@@ -2393,7 +2424,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
         val consentedIds = consents.value.values.filter { it.accepted }.map { it.category }.toSet()
         val activeToolsCount = toolBus.getActiveToolNames(consentedIds, snap.isConnected).size
         val panels = listOf(
-            ReportPanel("sys_model", ReportPanelKind.METRIC, "Cerebro cloud", "Enrutamiento OpenRouter", if (tokenStore.hasToken()) "Credencial cifrada activa en Android Keystore." else "Sin token configurado; operando en modo local.", metricValue = if (tokenStore.hasToken()) "${tokenStore.getLastLatencyMs()} ms" else "LOCAL"),
+            ReportPanel("sys_model", ReportPanelKind.METRIC, "Cerebro cloud", "Enrutamiento OpenRouter", if (tokenStore.hasActiveKey()) "Credencial cifrada activa en Android Keystore." else "Sin token configurado; operando en modo local.", metricValue = if (tokenStore.hasActiveKey()) "${tokenStore.getLastLatencyMs()} ms" else "LOCAL"),
             ReportPanel("sys_shizuku", ReportPanelKind.METRIC, "Privilegios UID 2000", "Estado del puente Shizuku", snap.detail, metricValue = snap.transportLabel),
             ReportPanel("sys_consent", ReportPanelKind.METRIC, "Consentimiento granular", "Categorías y herramientas activas", "$activeToolsCount herramientas listas para ejecución directa por voz o texto.", metricValue = "${consentedIds.size} / ${ConsentCategory.entries.size}"),
             ReportPanel("sys_scraper", ReportPanelKind.SUMMARY, "Extracción web", "Motor sin API keys", "Fallback automático entre DuckDuckGo HTML, feeds RSS, Wikipedia REST, Readability4J y WebView headless bajo demanda.")
@@ -2758,7 +2789,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
 
     fun refreshOpenRouterFreeModels() {
         viewModelScope.launch {
-            val token = tokenStore.getToken().orEmpty()
+            val token = tokenStore.getActiveKey().orEmpty()
             val pool = openRouter.refreshFreeCatalogIfNeeded(token, force = true)
             _uiState.value = _uiState.value.copy(
                 openRouterPool = pool,
@@ -3331,7 +3362,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
             if (_uiState.value.presenceMode != PresenceMode.WORKING) return@launch
             if (!allowWhileReportOpen && _uiState.value.activeReport != null) return@launch
             if (voice.isSpeaking.value) return@launch
-            val token = tokenStore.getToken().orEmpty()
+            val token = tokenStore.getActiveKey().orEmpty()
             if (token.isBlank()) return@launch
             val line = openRouter.generateQuickStatusPhrase(
                 token = token,
@@ -3355,7 +3386,7 @@ class CapitainViewModel(application: Application) : AndroidViewModel(application
         actor: String = "UI",
         fallbackStatus: String
     ) {
-        val token = tokenStore.getToken().orEmpty()
+        val token = tokenStore.getActiveKey().orEmpty()
         val spoken = if (token.isNotBlank() && !_uiState.value.settings.strictLocalOnly && NetworkStatus.isInternetAvailable(app)) {
             openRouter.generateDynamicUtterance(
                 token = token,

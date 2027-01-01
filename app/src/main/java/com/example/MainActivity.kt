@@ -1,5 +1,9 @@
 package com.example
 
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import com.example.brain.ModelProvider
 import android.Manifest
 import android.app.role.RoleManager
 import android.content.Intent
@@ -1059,10 +1063,12 @@ private fun CapitainRoot(
         if (uiState.showTokenModal) {
             TokenManageDialog(
                 hasToken = uiState.hasToken,
+                activeProvider = uiState.settings.modelProvider,
                 maskedPreview = uiState.maskedToken,
                 validating = uiState.validatingToken,
                 errorText = uiState.tokenError,
-                onSave = { viewModel.validateAndSaveToken(it) },
+                hasKeyFor = { viewModel.hasKeyFor(it) },
+                onSave = { provider, key -> viewModel.validateAndSaveToken(key, provider) },
                 onClear = { viewModel.clearToken() },
                 onDismiss = { viewModel.openTokenModal(false) }
             )
@@ -1134,14 +1140,18 @@ private fun SecondarySectionTopBar(
 @Composable
 private fun TokenManageDialog(
     hasToken: Boolean,
+    activeProvider: ModelProvider,
     maskedPreview: String,
     validating: Boolean,
     errorText: String?,
-    onSave: (String) -> Unit,
+    hasKeyFor: (ModelProvider) -> Boolean,
+    onSave: (ModelProvider, String) -> Unit,
     onClear: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    var provider by remember { mutableStateOf(activeProvider) }
     var draft by remember { mutableStateOf("") }
+    val keyStored = hasKeyFor(provider)
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = ObsidianSurface,
@@ -1149,7 +1159,24 @@ private fun TokenManageDialog(
         title = { Text(stringResource(R.string.settings_token_manage)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (hasToken && maskedPreview.isNotBlank()) {
+                Text("Proveedor", style = MaterialTheme.typography.labelSmall, color = CyanPresence)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                ) {
+                    ModelProvider.entries.forEach { option ->
+                        FilterChip(
+                            selected = provider == option,
+                            onClick = {
+                                provider = option
+                                draft = ""
+                            },
+                            label = { Text(option.label) }
+                        )
+                    }
+                }
+                Text(provider.note, style = MaterialTheme.typography.bodySmall)
+                if (keyStored) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = ObsidianElevated,
@@ -1157,18 +1184,28 @@ private fun TokenManageDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = maskedPreview,
+                            text = if (provider == activeProvider && maskedPreview.isNotBlank()) {
+                                "${provider.label} activo · $maskedPreview"
+                            } else {
+                                "${provider.label} · clave guardada (no visible)"
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = CyanPresence,
                             modifier = Modifier.padding(12.dp)
                         )
                     }
+                } else {
+                    Text(
+                        "Sin clave guardada para ${provider.label}.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CyanPresence
+                    )
                 }
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it },
                     singleLine = true,
-                    label = { Text(stringResource(R.string.onboarding_token_label)) },
+                    label = { Text("Clave de ${provider.label}") },
                     placeholder = { Text(stringResource(R.string.onboarding_token_placeholder)) },
                     visualTransformation = PasswordVisualTransformation(),
                     isError = errorText != null,
@@ -1185,7 +1222,7 @@ private fun TokenManageDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(draft) },
+                onClick = { onSave(provider, draft) },
                 enabled = !validating && draft.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = CyanPresence, contentColor = ObsidianVoid),
                 modifier = Modifier.testTag("modal_save_token_button")
@@ -1199,7 +1236,7 @@ private fun TokenManageDialog(
         },
         dismissButton = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (hasToken) {
+                if (hasToken && provider == activeProvider) {
                     TextButton(
                         onClick = onClear,
                         modifier = Modifier.testTag("modal_clear_token_button")
