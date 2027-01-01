@@ -30,7 +30,7 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Install Android SDK 37
+      - name: Install Android SDK 36
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
@@ -39,7 +39,7 @@ jobs:
             exit 1
           fi
           yes | "$SDKMANAGER" --licenses >/dev/null
-          "$SDKMANAGER" "platforms;android-37" "build-tools;37.0.0"
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -111,7 +111,7 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Install Android SDK 37
+      - name: Install Android SDK 36
         if: steps.check_secrets.outputs.ready == 'true'
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
@@ -121,7 +121,7 @@ jobs:
             exit 1
           fi
           yes | "$SDKMANAGER" --licenses >/dev/null
-          "$SDKMANAGER" "platforms;android-37" "build-tools;37.0.0"
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Set up Gradle
         if: steps.check_secrets.outputs.ready == 'true'
